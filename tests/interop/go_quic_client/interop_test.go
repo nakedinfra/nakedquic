@@ -1814,7 +1814,7 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		HandshakeIdleTimeout: 3 * time.Second,
 		KeepAlivePeriod:      0,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
 	conn, err := tr.Dial(ctx, raddr, makeTLSConfig(t, defaultALPN), qcfg)
@@ -1835,9 +1835,12 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		t.Fatalf("failed to capture 8-byte server DCID (len=%d)", len(dcid))
 	}
 
-	//  Server idle_timeout_ms = 300ms. Blast invalid Short-Header AND 1200B Initial packets
-	//  with the exact connection DCID from the exact client UDP socket every 70ms for 910ms!
-	for step := 0; step < 13; step++ {
+	//  Server idle_timeout_ms = 300ms. RFC 9000 §10.1 floors the effective idle
+	//  timeout at 3 * current PTO (initial RTT=333ms, var=166ms, max_ack_delay=25ms
+	//  -> 3 * 1022ms = 3066ms when no RTT sample has been recorded yet).
+	//  Blast invalid Short-Header AND 1200B Initial packets with the exact connection
+	//  DCID from the exact client UDP socket every 70ms for 3500ms (> 3066ms)!
+	for step := 0; step < 50; step++ {
 		badShort := make([]byte, 48)
 		badShort[0] = 0x43
 		copy(badShort[1:9], dcid)
@@ -1859,7 +1862,7 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		time.Sleep(70 * time.Millisecond)
 	}
 
-	//  Attempt real 1-RTT stream after 910ms (> 300ms idle_timeout_ms): MUST fail (StatelessReset or timeout)!
+	//  Attempt real 1-RTT stream after 3500ms (> max(300ms, 3 * initial PTO)): MUST fail!
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer probeCancel()
 	s, sErr := conn.OpenStreamSync(probeCtx)
@@ -1872,7 +1875,7 @@ func TestInvalidPacketsDoNotExtendIdleTimeout(t *testing.T) {
 		}
 	}
 	if sErr == nil {
-		t.Fatalf("SECURITY FAILURE: unauthenticated packets kept connection alive past 300ms idle_timeout_ms!")
+		t.Fatalf("SECURITY FAILURE: unauthenticated packets kept connection alive past effective idle timeout (300ms / 3*PTO floor)!")
 	}
 
 	//  Positive control: valid authenticated traffic every 120ms across 600ms (> 300ms) keeps connection alive!

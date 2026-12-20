@@ -184,8 +184,31 @@ jobs:
           make release
           ./bin/quic_server_main --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
           SPID=$!
-          sleep 0.5
-          ./bin/quic_client_main --port 4433 --dev-cert --host localhost
+          trap 'kill -TERM "$SPID" 2>/dev/null || true; wait "$SPID" 2>/dev/null || true' EXIT
+          READY=0
+          for i in $(seq 1 100); do
+            if grep -q "listening on" srv_smoke.log 2>/dev/null; then
+              READY=1
+              break
+            fi
+            if ! kill -0 "$SPID" 2>/dev/null; then
+              echo "Smoke server exited early:"
+              cat srv_smoke.log
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Smoke server did not become ready:"
+            cat srv_smoke.log
+            exit 1
+          fi
+          if ! ./bin/quic_client_main --port 4433 --dev-cert --host localhost; then
+            echo "=== srv_smoke.log ==="
+            cat srv_smoke.log
+            exit 1
+          fi
+          trap - EXIT
           kill -TERM "$SPID"
           wait "$SPID"
 
@@ -211,9 +234,32 @@ jobs:
           make release TARGET_OS=windows
           ./bin/quic_server_main.exe --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
           SPID=$!
-          sleep 1
-          ./bin/quic_client_main.exe --port 4433 --dev-cert --host localhost
+          READY=0
+          for i in $(seq 1 100); do
+            if grep -q "listening on" srv_smoke.log 2>/dev/null; then
+              READY=1
+              break
+            fi
+            if ! kill -0 "$SPID" 2>/dev/null; then
+              echo "Smoke server exited early:"
+              cat srv_smoke.log
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Smoke server did not become ready:"
+            cat srv_smoke.log
+            exit 1
+          fi
+          RC=0
+          ./bin/quic_client_main.exe --port 4433 --dev-cert --host localhost || RC=$?
+          if [ "$RC" -ne 0 ]; then
+            echo "=== srv_smoke.log ==="
+            cat srv_smoke.log
+          fi
           kill -TERM "$SPID" 2>/dev/null || taskkill //F //PID "$SPID" >/dev/null 2>&1 || true
+          exit "$RC"
 
   # ===========================================================================
   # 3. Cross-Language Interop (quic-go + quinn), Fault Injection & Soak Gate

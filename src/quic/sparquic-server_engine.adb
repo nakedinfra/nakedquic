@@ -2759,7 +2759,6 @@ is
                  and then Pkt_Len < Cur.Length
                  and then Pkt_Len < Max_Datagram_Size
                then
-                  Conns (Idx).Last_Activity_Ms := Cur_Ms;
                   Has_Next   := True;
                   Next_Start := Pkt_Len + 1;
                elsif St = Ok and then Conns (Idx).State = QUIC_Established then
