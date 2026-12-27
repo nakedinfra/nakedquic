@@ -4,6 +4,8 @@
 .als-alire
 
 # GNAT / GPRBuild / GNATprove / Alire build & proof caches
+vendor/nakedcore
+build/
 obj/
 obj_release/
 bin/
@@ -14,7 +16,9 @@ alire/
 *.bexch
 
 # Test & benchmark build outputs
-tests/obj/
+tests/vendor/nakedcore
+build/
+obj/
 tests/bin/
 tests/fuzz/obj_parser/
 tests/fuzz/bin_parser/

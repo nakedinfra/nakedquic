@@ -1,0 +1,40 @@
+--  Bare-metal VirtIO-Net integration build for NakedQUIC (x86_64 or aarch64)
+--  Zero C, zero OpenSSL, zero POSIX.
+project NakedQUIC_BareMetal is
+
+   type Arch_Type is ("x86_64", "aarch64");
+   Arch : Arch_Type := external ("ARCH", "x86_64");
+
+   RTS_Dir := "vendor/nakedcore/runtime";
+   case Arch is
+      when "x86_64"  => RTS_Dir := "vendor/nakedcore/runtime";
+      when "aarch64" => RTS_Dir := "vendor/nakedcore/runtime_aarch64";
+   end case;
+
+   for Languages use ("Ada");
+   for Target use Arch & "-elf";
+   for Runtime ("Ada") use Project'Project_Dir & RTS_Dir;
+
+   for Source_Dirs use
+     ("src/naked",
+      "vendor/nakedcore/src/core",
+      "vendor/nakedcore/src/memory",
+      "vendor/nakedcore/src/networking",
+      "vendor/nakedcore/src/networking/arp",
+      "vendor/nakedcore/src/networking/ethernet",
+      "vendor/nakedcore/src/networking/ipv4",
+      "vendor/nakedcore/src/networking/udp",
+      "vendor/nakedcore/src/drivers/pci",
+      "vendor/nakedcore/src/drivers/serial",
+      "vendor/nakedcore/src/drivers/virtio",
+      "vendor/nakedcore/src/drivers/virtio/" & Arch,
+      "vendor/nakedcore/src/arch/" & Arch);
+
+   for Object_Dir use "build/baremetal/" & Arch;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-O2", "-gnatp");
+   end Compiler;
+
+end NakedQUIC_BareMetal;
