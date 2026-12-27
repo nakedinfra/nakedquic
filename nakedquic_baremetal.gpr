@@ -17,6 +17,9 @@ project NakedQUIC_BareMetal is
 
    for Source_Dirs use
      ("src/naked",
+      "src",
+      "src/quic",
+      "third_party/sparknacl/src",
       "vendor/nakedcore/src/core",
       "vendor/nakedcore/src/memory",
       "vendor/nakedcore/src/networking",
