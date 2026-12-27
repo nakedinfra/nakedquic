@@ -1,7 +1,7 @@
 with NakedCore.Drivers.Serial;
-with Sparquic.Types;         use Sparquic.Types;
-with Sparquic.Connection;    use Sparquic.Connection;
-with Sparquic.Server_Engine; use Sparquic.Server_Engine;
+with NakedQUIC.Types;         use NakedQUIC.Types;
+with NakedQUIC.Connection;    use NakedQUIC.Connection;
+with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
 
 package NakedWT_Kernel_State is
    --  Placed in static .bss (0 bytes of boot stack!)

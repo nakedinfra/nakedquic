@@ -1,9 +1,9 @@
 with Ada.Text_IO;
-with Sparquic.Types;    use Sparquic.Types;
-with Sparquic.VarInt;   use Sparquic.VarInt;
-with Sparquic.Frame;    use Sparquic.Frame;
-with Sparquic.Stream;   use Sparquic.Stream;
-with Sparquic.Recovery; use Sparquic.Recovery;
+with NakedQUIC.Types;    use NakedQUIC.Types;
+with NakedQUIC.VarInt;   use NakedQUIC.VarInt;
+with NakedQUIC.Frame;    use NakedQUIC.Frame;
+with NakedQUIC.Stream;   use NakedQUIC.Stream;
+with NakedQUIC.Recovery; use NakedQUIC.Recovery;
 with Test_Runner;       use Test_Runner;
 
 package body Test_Stream_Recovery is
@@ -18,7 +18,7 @@ package body Test_Stream_Recovery is
       Chunk1 : constant Byte_Array (1 .. 5) := [72, 101, 108, 108, 111]; -- "Hello"
       Chunk2 : constant Byte_Array (1 .. 6) := [32, 87, 111, 114, 108, 100]; -- " World"
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Stream (RFC 9000 Flow Control) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Stream (RFC 9000 Flow Control) ===");
 
       --  1. Init with tight limits (conn=16B, stream=10B) to exercise flow control
       Init_Pool (Pool);
@@ -132,7 +132,7 @@ package body Test_Stream_Recovery is
       PTO2    : U64;
       Status  : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Recovery (RFC 9002 RTT & Loss) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Recovery (RFC 9002 RTT & Loss) ===");
 
       Check ("RFC 9000 10.1: select the smaller nonzero idle timeout",
              Effective_Idle_Timeout_Ms (8_000, 5_000, 250) = 5_000);

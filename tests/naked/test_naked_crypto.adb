@@ -2,8 +2,8 @@
 --  test_naked_crypto — Pure-SPARK HW_Crypto verification (zero C/OpenSSL)  --
 ------------------------------------------------------------------------------
 with Ada.Text_IO;        use Ada.Text_IO;
-with Sparquic.Types;     use Sparquic.Types;
-with Sparquic.HW_Crypto; use Sparquic.HW_Crypto;
+with NakedQUIC.Types;     use NakedQUIC.Types;
+with NakedQUIC.HW_Crypto; use NakedQUIC.HW_Crypto;
 
 procedure Test_Naked_Crypto is
    --  SHA-256("abc") = ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad

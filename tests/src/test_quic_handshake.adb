@@ -1,22 +1,22 @@
 with Ada.Text_IO;
-with Sparquic.Types;      use Sparquic.Types;
-with Sparquic.VarInt;         use Sparquic.VarInt;
-with Sparquic.Packet_Number;  use Sparquic.Packet_Number;
-with Sparquic.Header;         use Sparquic.Header;
-with Sparquic.AES_GCM;
-with Sparquic.SHA256;
-with Sparquic.Crypto;         use Sparquic.Crypto;
-with Sparquic.Initial_Packet; use Sparquic.Initial_Packet;
-with Sparquic.Protected_Packet; use Sparquic.Protected_Packet;
-with Sparquic.X25519;           use Sparquic.X25519;
-with Sparquic.Ed25519;
-with Sparquic.HW_Crypto;        use Sparquic.HW_Crypto;
-with Sparquic.TLS13;           use Sparquic.TLS13;
-with Sparquic.Frame;           use Sparquic.Frame;
-with Sparquic.Protocol_Config; use Sparquic.Protocol_Config;
-with Sparquic.Stream;          use Sparquic.Stream;
-with Sparquic.Connection;      use Sparquic.Connection;
-with Sparquic.Transport;       use Sparquic.Transport;
+with NakedQUIC.Types;      use NakedQUIC.Types;
+with NakedQUIC.VarInt;         use NakedQUIC.VarInt;
+with NakedQUIC.Packet_Number;  use NakedQUIC.Packet_Number;
+with NakedQUIC.Header;         use NakedQUIC.Header;
+with NakedQUIC.AES_GCM;
+with NakedQUIC.SHA256;
+with NakedQUIC.Crypto;         use NakedQUIC.Crypto;
+with NakedQUIC.Initial_Packet; use NakedQUIC.Initial_Packet;
+with NakedQUIC.Protected_Packet; use NakedQUIC.Protected_Packet;
+with NakedQUIC.X25519;           use NakedQUIC.X25519;
+with NakedQUIC.Ed25519;
+with NakedQUIC.HW_Crypto;        use NakedQUIC.HW_Crypto;
+with NakedQUIC.TLS13;           use NakedQUIC.TLS13;
+with NakedQUIC.Frame;           use NakedQUIC.Frame;
+with NakedQUIC.Protocol_Config; use NakedQUIC.Protocol_Config;
+with NakedQUIC.Stream;          use NakedQUIC.Stream;
+with NakedQUIC.Connection;      use NakedQUIC.Connection;
+with NakedQUIC.Transport;       use NakedQUIC.Transport;
 with Test_Runner;              use Test_Runner;
 
 package body Test_QUIC_Handshake is
@@ -509,8 +509,8 @@ package body Test_QUIC_Handshake is
 
       --  8. Full 0-RTT NewSessionTicket + PSK Resumption + Early Data + Anti-Replay Filter
       declare
-         Tkt_Key    : constant Sparquic.AES_GCM.AES128_Key := [others => 16#55#];
-         Tkt_IV     : constant Sparquic.AES_GCM.GCM_Nonce  := [others => 16#12#];
+         Tkt_Key    : constant NakedQUIC.AES_GCM.AES128_Key := [others => 16#55#];
+         Tkt_IV     : constant NakedQUIC.AES_GCM.GCM_Nonce  := [others => 16#12#];
          Tkt_Pkt    : Datagram;
          Parsed_1   : Parsed_Short;
          F_I        : Frame_Info;
@@ -518,7 +518,7 @@ package body Test_QUIC_Handshake is
          Tkt_Buf    : Ticket_Buffer;
          Tkt_Len    : Natural;
          Replay     : Early_Data_Replay_Filter;
-         HS_Hash    : Sparquic.SHA256.SHA256_Digest;
+         HS_Hash    : NakedQUIC.SHA256.SHA256_Digest;
          CH0_Buf    : Byte_Array (1 .. 1024) := [others => 0];
          CH0_Len    : Natural;
          Z0_Keys    : QUIC_Keys := Zero_Keys;
@@ -613,7 +613,7 @@ package body Test_QUIC_Handshake is
             HS_Exp        : Handshake_Buffer := Empty_Handshake_Buffer;
             Conn_Dead     : QUIC_Connection := Empty_Connection;
             HS_Dead       : Handshake_Buffer := Empty_Handshake_Buffer;
-            Tkt_IV2       : constant Sparquic.AES_GCM.GCM_Nonce := [1 => 99, others => 7];
+            Tkt_IV2       : constant NakedQUIC.AES_GCM.GCM_Nonce := [1 => 99, others => 7];
             Tkt_Pkt2      : Datagram;
             Tkt_Buf2      : Ticket_Buffer;
             Tkt_Len2      : Natural;
@@ -780,20 +780,20 @@ package body Test_QUIC_Handshake is
             end loop;
             Consume_Stream_Limit_Updates (SM_Auto, Need_Bi, Bi_Max, Need_Uni, Uni_Max);
             Check ("RFC 9000: Automatic MAX_STREAMS replenishment raises bidi limit after 8 closed streams",
-                   Need_Bi and then Bi_Max = U64 (Sparquic.Stream.Max_Streams) + 8
+                   Need_Bi and then Bi_Max = U64 (NakedQUIC.Stream.Max_Streams) + 8
                    and then not Need_Uni);
             Release_All_Buffers (SM_Auto, Pool);
          end;
 
          --  Certificate Purpose Enforcement, Multi-Cert TLS 1.3 Chains, RNG & Global Metrics
          declare
-            Zero_H    : constant Sparquic.SHA256.SHA256_Digest := Sparquic.SHA256.Zero_Digest;
+            Zero_H    : constant NakedQUIC.SHA256.SHA256_Digest := NakedQUIC.SHA256.Zero_Digest;
             Srv_CV_In : constant Cert_Verify_Input := Build_Cert_Verify_Input (Zero_H);
             Cli_CV_In : constant Cert_Verify_Input := Build_Client_Cert_Verify_Input (Zero_H);
-            Srv_Sig   : constant Sparquic.Ed25519.Ed25519_Signature :=
-              Sparquic.Ed25519.Sign (Server_Ed25519_Seed, Srv_CV_In);
-            Cli_Sig   : constant Sparquic.Ed25519.Ed25519_Signature :=
-              Sparquic.Ed25519.Sign (Server_Ed25519_Seed, Cli_CV_In);
+            Srv_Sig   : constant NakedQUIC.Ed25519.Ed25519_Signature :=
+              NakedQUIC.Ed25519.Sign (Server_Ed25519_Seed, Srv_CV_In);
+            Cli_Sig   : constant NakedQUIC.Ed25519.Ed25519_Signature :=
+              NakedQUIC.Ed25519.Sign (Server_Ed25519_Seed, Cli_CV_In);
             No_Host    : constant Byte_Array (1 .. 0) := [others => 0];
             Local_Host : constant Byte_Array (1 .. 9) :=
               [Character'Pos ('l'), Character'Pos ('o'), Character'Pos ('c'),

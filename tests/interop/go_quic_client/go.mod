@@ -1,4 +1,4 @@
-module sparquic_interop
+module nakedquic_interop
 
 go 1.24
 

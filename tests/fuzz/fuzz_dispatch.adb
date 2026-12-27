@@ -1,56 +1,56 @@
 pragma Ada_2022;
 
-with Sparquic;
-with Sparquic.Types;           use Sparquic.Types;
-with Sparquic.Protocol_Config; use Sparquic.Protocol_Config;
-with Sparquic.VarInt;
-with Sparquic.Header;
-with Sparquic.Frame;
-with Sparquic.Packet_Number;
-with Sparquic.X25519;
-with Sparquic.ECDSA_P256;
-with Sparquic.Crypto;
-with Sparquic.TLS13;
-with Sparquic.QPACK;
-with Sparquic.HTTP3;
+with NakedQUIC;
+with NakedQUIC.Types;           use NakedQUIC.Types;
+with NakedQUIC.Protocol_Config; use NakedQUIC.Protocol_Config;
+with NakedQUIC.VarInt;
+with NakedQUIC.Header;
+with NakedQUIC.Frame;
+with NakedQUIC.Packet_Number;
+with NakedQUIC.X25519;
+with NakedQUIC.ECDSA_P256;
+with NakedQUIC.Crypto;
+with NakedQUIC.TLS13;
+with NakedQUIC.QPACK;
+with NakedQUIC.HTTP3;
 
 package body Fuzz_Dispatch is
 
    --  Shared static scratch storage so every fuzz iteration runs in O(1) stack.
    Scratch_Datagram  : Datagram_Buffer := [others => 0];
-   Scratch_HS        : Byte_Array (1 .. Sparquic.TLS13.Max_Handshake_Buf) := [others => 0];
-   Scratch_H3        : Byte_Array (1 .. Sparquic.HTTP3.H3_Max_Stream_Accum_Size) := [others => 0];
-   Scratch_Huff      : Byte_Array (1 .. Sparquic.QPACK.Max_Field_Section_Size) := [others => 0];
+   Scratch_HS        : Byte_Array (1 .. NakedQUIC.TLS13.Max_Handshake_Buf) := [others => 0];
+   Scratch_H3        : Byte_Array (1 .. NakedQUIC.HTTP3.H3_Max_Stream_Accum_Size) := [others => 0];
+   Scratch_Huff      : Byte_Array (1 .. NakedQUIC.QPACK.Max_Field_Section_Size) := [others => 0];
    Scratch_Resp      : Datagram_Buffer := [others => 0];
    Scratch_Init_Body : Datagram_Buffer := [others => 0];
    Scratch_Body      : Datagram_Buffer := [others => 0];
    Scratch_Clean     : Byte_Array (1 .. 256) := [others => 0];
-   Scratch_Dec       : Sparquic.QPACK.Decoded_Headers;
-   Scratch_Req_Sum   : Sparquic.QPACK.Request_Header_Summary;
-   Scratch_Fast      : Sparquic.HTTP3.H3_Fast_Request_Info;
-   Scratch_Start     : Sparquic.HTTP3.H3_Request_Start_Info;
-   Scratch_Settings  : Sparquic.HTTP3.H3_Settings;
-   Scratch_Ctrl      : Sparquic.HTTP3.H3_Control_Events;
+   Scratch_Dec       : NakedQUIC.QPACK.Decoded_Headers;
+   Scratch_Req_Sum   : NakedQUIC.QPACK.Request_Header_Summary;
+   Scratch_Fast      : NakedQUIC.HTTP3.H3_Fast_Request_Info;
+   Scratch_Start     : NakedQUIC.HTTP3.H3_Request_Start_Info;
+   Scratch_Settings  : NakedQUIC.HTTP3.H3_Settings;
+   Scratch_Ctrl      : NakedQUIC.HTTP3.H3_Control_Events;
 
-   Scratch_Client_Rnd  : Sparquic.TLS13.Random_Bytes := [others => 0];
-   Scratch_Sess_ID     : Sparquic.TLS13.Session_ID_Bytes := [others => 0];
-   Scratch_Sess_Len    : Sparquic.TLS13.Session_ID_Length := 0;
-   Scratch_Hybrid : Sparquic.TLS13.Hybrid_Client_Share := [others => 0];
-   Scratch_KEX         : Sparquic.TLS13.Key_Exchange_Group := Sparquic.TLS13.KEX_X25519;
-   Scratch_X25519      : Sparquic.X25519.X25519_Key := [others => 0];
-   Scratch_P256        : Sparquic.ECDSA_P256.P256_Public_Point := [others => 0];
+   Scratch_Client_Rnd  : NakedQUIC.TLS13.Random_Bytes := [others => 0];
+   Scratch_Sess_ID     : NakedQUIC.TLS13.Session_ID_Bytes := [others => 0];
+   Scratch_Sess_Len    : NakedQUIC.TLS13.Session_ID_Length := 0;
+   Scratch_Hybrid : NakedQUIC.TLS13.Hybrid_Client_Share := [others => 0];
+   Scratch_KEX         : NakedQUIC.TLS13.Key_Exchange_Group := NakedQUIC.TLS13.KEX_X25519;
+   Scratch_X25519      : NakedQUIC.X25519.X25519_Key := [others => 0];
+   Scratch_P256        : NakedQUIC.ECDSA_P256.P256_Public_Point := [others => 0];
    Scratch_Needs_HRR   : Boolean := False;
    Scratch_HRR_Group   : U16 := 0;
-   Scratch_Params      : Sparquic.TLS13.Transport_Params;
-   Scratch_AEAD        : Sparquic.Crypto.AEAD_Algorithm := Sparquic.Crypto.AEAD_AES_128_GCM;
+   Scratch_Params      : NakedQUIC.TLS13.Transport_Params;
+   Scratch_AEAD        : NakedQUIC.Crypto.AEAD_Algorithm := NakedQUIC.Crypto.AEAD_AES_128_GCM;
    Scratch_Ed          : Boolean := False;
    Scratch_P2          : Boolean := False;
    Scratch_RSA         : Boolean := False;
-   Scratch_SNI         : Sparquic.TLS13.SNI_Host_Bytes := [others => 0];
-   Scratch_SNI_Len     : Sparquic.TLS13.SNI_Host_Length := 0;
+   Scratch_SNI         : NakedQUIC.TLS13.SNI_Host_Bytes := [others => 0];
+   Scratch_SNI_Len     : NakedQUIC.TLS13.SNI_Host_Length := 0;
    Scratch_OCSP        : Boolean := False;
    Scratch_Has_ALPN    : Boolean := False;
-   Scratch_ALPN        : Sparquic.TLS13.Negotiated_ALPN := Sparquic.TLS13.ALPN_None;
+   Scratch_ALPN        : NakedQUIC.TLS13.Negotiated_ALPN := NakedQUIC.TLS13.ALPN_None;
 
    procedure Copy_In
      (Data_Ptr : System.Address;
@@ -71,27 +71,27 @@ package body Fuzz_Dispatch is
 
    procedure Run_Mode_0 (N : Natural) is
       Clamp_N  : constant Natural := Natural'Min (N, Max_Datagram_Size);
-      L_Info   : Sparquic.Header.Long_Header_Info;
-      S_Info   : Sparquic.Header.Short_Header_Info;
+      L_Info   : NakedQUIC.Header.Long_Header_Info;
+      S_Info   : NakedQUIC.Header.Short_Header_Info;
       Consumed : Natural := 0;
       Status   : Status_Code := Ok;
-      DCID_Len : constant Sparquic.Header.CID_Length :=
+      DCID_Len : constant NakedQUIC.Header.CID_Length :=
         (if Clamp_N >= 1 then Natural (Scratch_Datagram (1) mod 21) else 8);
-      Val      : Sparquic.VarInt.VarInt_Value := 0;
+      Val      : NakedQUIC.VarInt.VarInt_Value := 0;
    begin
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.VarInt.Decode (Scratch_Datagram, 1, Clamp_N, Val, Consumed, Status);
+      NakedQUIC.VarInt.Decode (Scratch_Datagram, 1, Clamp_N, Val, Consumed, Status);
       pragma Assert (Status = Ok or else Consumed = 0);
 
-      Sparquic.Header.Decode_Long_Header_Greased
+      NakedQUIC.Header.Decode_Long_Header_Greased
         (Scratch_Datagram, 1, Clamp_N, L_Info, Consumed, Status);
       if Status = Ok then
          pragma Assert (Consumed in 1 .. Clamp_N);
       end if;
 
-      Sparquic.Header.Decode_Short_Header_Greased
+      NakedQUIC.Header.Decode_Short_Header_Greased
         (Scratch_Datagram, 1, Clamp_N, DCID_Len, S_Info, Consumed, Status);
       if Status = Ok then
          pragma Assert (Consumed = 1 + DCID_Len);
@@ -101,14 +101,14 @@ package body Fuzz_Dispatch is
    procedure Run_Mode_1 (N : Natural) is
       Clamp_N : constant Natural := Natural'Min (N, Max_Datagram_Size);
       Pos     : Positive := 1;
-      Info    : Sparquic.Frame.Frame_Info;
+      Info    : NakedQUIC.Frame.Frame_Info;
       Cons    : Natural := 0;
       PErr    : U64 := 0;
       Status  : Status_Code := Ok;
       Steps   : Natural := 0;
    begin
       while Pos <= Clamp_N and then Steps < 256 loop
-         Sparquic.Frame.Decode_Frame_Ex
+         NakedQUIC.Frame.Decode_Frame_Ex
            (Scratch_Datagram, Pos, Clamp_N, Info, Cons, PErr, Status);
          exit when Status /= Ok;
          pragma Assert (Cons >= 1 and then Pos + Cons - 1 <= Clamp_N);
@@ -122,9 +122,9 @@ package body Fuzz_Dispatch is
       Trunc       : U32 := 0;
       Status      : Status_Code := Ok;
       Largest     : U64 := 0;
-      PN_Len      : Sparquic.Packet_Number.PN_Length := 1;
+      PN_Len      : NakedQUIC.Packet_Number.PN_Length := 1;
       Has_Largest : Boolean := False;
-      Recons      : Sparquic.Packet_Number.Packet_Number_Value := 0;
+      Recons      : NakedQUIC.Packet_Number.Packet_Number_Value := 0;
    begin
       if Clamp_N < 10 then
          return;
@@ -137,10 +137,10 @@ package body Fuzz_Dispatch is
       Largest := Largest and Protocol_Max_Packet_Number;
 
       if 9 + PN_Len <= Clamp_N then
-         Sparquic.Packet_Number.Decode_PN_Truncated
+         NakedQUIC.Packet_Number.Decode_PN_Truncated
            (Scratch_Datagram, 10, Clamp_N, PN_Len, Trunc, Status);
          if Status = Ok then
-            Recons := Sparquic.Packet_Number.Reconstruct_PN
+            Recons := NakedQUIC.Packet_Number.Reconstruct_PN
               (Largest, Has_Largest, Trunc, PN_Len);
             pragma Assert (Recons <= Protocol_Max_Packet_Number);
          end if;
@@ -148,17 +148,17 @@ package body Fuzz_Dispatch is
    end Run_Mode_2;
 
    procedure Run_Mode_3 (N : Natural) is
-      Clamp_N  : constant Natural := Natural'Min (N, Sparquic.TLS13.Max_Handshake_Buf);
+      Clamp_N  : constant Natural := Natural'Min (N, NakedQUIC.TLS13.Max_Handshake_Buf);
       Consumed : Natural := 0;
       Status   : Status_Code := Ok;
    begin
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.TLS13.Decode_Transport_Params
+      NakedQUIC.TLS13.Decode_Transport_Params
         (Scratch_HS, 1, Clamp_N, Scratch_Params, Status);
 
-      Sparquic.TLS13.Decode_Client_Hello_KEX
+      NakedQUIC.TLS13.Decode_Client_Hello_KEX
         (Buf              => Scratch_HS,
          Offset           => 1,
          Limit            => Clamp_N,
@@ -188,14 +188,14 @@ package body Fuzz_Dispatch is
    end Run_Mode_3;
 
    procedure Run_Mode_4 (N : Natural) is
-      Clamp_N : constant Natural := Natural'Min (N, Sparquic.QPACK.Max_Field_Section_Size);
+      Clamp_N : constant Natural := Natural'Min (N, NakedQUIC.QPACK.Max_Field_Section_Size);
       Out_Len : Natural := 0;
       Status  : Status_Code := Ok;
    begin
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.QPACK.Decode_Huffman
+      NakedQUIC.QPACK.Decode_Huffman
         (Src     => Scratch_H3 (1 .. Clamp_N),
          Dst     => Scratch_Huff,
          Out_Len => Out_Len,
@@ -204,45 +204,45 @@ package body Fuzz_Dispatch is
    end Run_Mode_4;
 
    procedure Run_Mode_5 (N : Natural) is
-      Clamp_N       : constant Natural := Natural'Min (N, Sparquic.HTTP3.H3_Max_Stream_Accum_Size);
+      Clamp_N       : constant Natural := Natural'Min (N, NakedQUIC.HTTP3.H3_Max_Stream_Accum_Size);
       Path_Too_Long : Boolean := False;
       Status        : Status_Code := Ok;
    begin
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.QPACK.Decode_Field_Section
+      NakedQUIC.QPACK.Decode_Field_Section
         (Buf    => Scratch_H3 (1 .. Clamp_N),
          Result => Scratch_Dec,
          Status => Status);
-      Sparquic.QPACK.Decode_Request_Field_Section_Ex
+      NakedQUIC.QPACK.Decode_Request_Field_Section_Ex
         (Buf           => Scratch_H3 (1 .. Clamp_N),
          Result        => Scratch_Req_Sum,
          Path_Too_Long => Path_Too_Long,
          Status        => Status);
       if Status = Ok then
          pragma Assert (not Path_Too_Long);
-         pragma Assert (Scratch_Req_Sum.Path_Len <= Sparquic.QPACK.Max_Path_Len);
+         pragma Assert (Scratch_Req_Sum.Path_Len <= NakedQUIC.QPACK.Max_Path_Len);
       end if;
    end Run_Mode_5;
 
    procedure Run_Mode_6 (N : Natural) is
-      Clamp_N  : constant Natural := Natural'Min (N, Sparquic.HTTP3.H3_Max_Stream_Accum_Size);
-      Prio     : Sparquic.HTTP3.H3_Priority := Sparquic.HTTP3.Default_H3_Priority;
+      Clamp_N  : constant Natural := Natural'Min (N, NakedQUIC.HTTP3.H3_Max_Stream_Accum_Size);
+      Prio     : NakedQUIC.HTTP3.H3_Priority := NakedQUIC.HTTP3.Default_H3_Priority;
       Resp_Len : Natural := 0;
       Handled  : Boolean := False;
    begin
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.HTTP3.Inspect_H3_Request_Fast
+      NakedQUIC.HTTP3.Inspect_H3_Request_Fast
         (Req_Bytes => Scratch_H3 (1 .. Clamp_N),
          Info      => Scratch_Fast,
          Init_Body => Scratch_Init_Body);
-      Sparquic.HTTP3.Inspect_H3_Request_Start
+      NakedQUIC.HTTP3.Inspect_H3_Request_Start
         (Req_Bytes => Scratch_H3 (1 .. Clamp_N),
          Info      => Scratch_Start);
-      Sparquic.HTTP3.Handle_H3_Request
+      NakedQUIC.HTTP3.Handle_H3_Request
         (Req_Bytes => Scratch_H3 (1 .. Clamp_N),
          Prio_Out  => Prio,
          Resp_Buf  => Scratch_Resp,
@@ -252,7 +252,7 @@ package body Fuzz_Dispatch is
    end Run_Mode_6;
 
    procedure Run_Mode_7 (N : Natural) is
-      Clamp_N      : constant Natural := Natural'Min (N, Sparquic.HTTP3.H3_Max_Stream_Accum_Size);
+      Clamp_N      : constant Natural := Natural'Min (N, NakedQUIC.HTTP3.H3_Max_Stream_Accum_Size);
       Rem_Data     : U64 := (if Clamp_N >= 2 then U64 (Scratch_H3 (1)) else 0);
       Pos          : Positive := 1;
       Step         : Natural;
@@ -266,7 +266,7 @@ package body Fuzz_Dispatch is
          return;
       end if;
       --  Full chunk decode first
-      Sparquic.HTTP3.Parse_H3_Body_Chunk_Incremental
+      NakedQUIC.HTTP3.Parse_H3_Body_Chunk_Incremental
         (Chunk_Bytes  => Scratch_H3 (1 .. Clamp_N),
          Rem_Data     => Rem_Data,
          Body_Out     => Scratch_Body,
@@ -288,7 +288,7 @@ package body Fuzz_Dispatch is
             Slice : Byte_Array (1 .. Step);
          begin
             Slice (1 .. Step) := Scratch_H3 (Pos .. Pos + Step - 1);
-            Sparquic.HTTP3.Parse_H3_Body_Chunk_Incremental
+            NakedQUIC.HTTP3.Parse_H3_Body_Chunk_Incremental
               (Chunk_Bytes  => Slice,
                Rem_Data     => Rem_Data,
                Body_Out     => Scratch_Body,
@@ -305,7 +305,7 @@ package body Fuzz_Dispatch is
    end Run_Mode_7;
 
    procedure Run_Mode_8 (N : Natural) is
-      Clamp_N       : constant Natural := Natural'Min (N, Sparquic.HTTP3.H3_Max_Stream_Accum_Size);
+      Clamp_N       : constant Natural := Natural'Min (N, NakedQUIC.HTTP3.H3_Max_Stream_Accum_Size);
       Status        : Status_Code := Ok;
       Seen_Settings : Boolean := False;
       Consumed      : Natural := 0;
@@ -314,7 +314,7 @@ package body Fuzz_Dispatch is
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.HTTP3.Decode_Settings_Payload
+      NakedQUIC.HTTP3.Decode_Settings_Payload
         (Payload  => Scratch_H3 (1 .. Clamp_N),
          Offset   => 1,
          Last     => Clamp_N,
@@ -328,7 +328,7 @@ package body Fuzz_Dispatch is
             Slice   : Byte_Array (1 .. Rem_Len);
          begin
             Slice (1 .. Rem_Len) := Scratch_H3 (Pos .. Clamp_N);
-            Sparquic.HTTP3.Process_Control_Stream_Incremental
+            NakedQUIC.HTTP3.Process_Control_Stream_Incremental
               (Buf           => Slice,
                Seen_Settings => Seen_Settings,
                Events        => Scratch_Ctrl,
@@ -347,7 +347,7 @@ package body Fuzz_Dispatch is
       if Clamp_N = 0 then
          return;
       end if;
-      Sparquic.HTTP3.Sanitize_Static_Path
+      NakedQUIC.HTTP3.Sanitize_Static_Path
         (Raw_Path   => Scratch_Datagram,
          Raw_Len    => Clamp_N,
          Clean_Path => Scratch_Clean,

@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "=== Building Sparquic server in strict verify mode (-gnata contracts ON) ==="
+echo "=== Building NakedQUIC server in strict verify mode (-gnata contracts ON) ==="
 make build
 
-WORK_DIR="$(mktemp -d /tmp/sparquic_h3_fuzz.XXXXXX)"
+WORK_DIR="$(mktemp -d /tmp/nakedquic_h3_fuzz.XXXXXX)"
 cleanup() {
   if [ -n "${SRV_PID:-}" ] && kill -0 "$SRV_PID" 2>/dev/null; then
     kill "$SRV_PID" 2>/dev/null || true
@@ -24,7 +24,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
 
 mkdir -p "$WORK_DIR/www"
-printf '<h1>Sparquic H3 Fuzz OK</h1>\n' > "$WORK_DIR/www/index.html"
+printf '<h1>NakedQUIC H3 Fuzz OK</h1>\n' > "$WORK_DIR/www/index.html"
 
 REUSEPORT_ARG=""
 if [ "$(uname -s)" = "Linux" ]; then

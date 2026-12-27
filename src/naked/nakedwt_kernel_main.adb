@@ -3,19 +3,19 @@
 --  License: Apache-2.0 | Zero OS | Zero Libc | Zero OpenSSL                --
 --                                                                          --
 --  Boots directly on x86_64 under QEMU via NakedCore.Boot:                 --
---    * Brings up VirtIO-Net PCI NIC via Sparquic.OS_FFI.FFI_Bind (:443)    --
---    * Initializes full Sparquic.Server_Engine (QUIC v1/v2 + TLS 1.3 + H3) --
+--    * Brings up VirtIO-Net PCI NIC via NakedQUIC.OS_FFI.FFI_Bind (:443)    --
+--    * Initializes full NakedQUIC.Server_Engine (QUIC v1/v2 + TLS 1.3 + H3) --
 --    * Feeds live UDP :443 datagrams straight into Handle_Datagram         --
 --    * Emits real encrypted QUIC/TLS/HTTP3 responses back to Mac client    --
 ------------------------------------------------------------------------------
 with System;
 with NakedCore.Boot;
 with NakedCore.Drivers.Serial;
-with Sparquic.Types;         use Sparquic.Types;
-with Sparquic.Header;        use Sparquic.Header;
-with Sparquic.Crypto;        use Sparquic.Crypto;
-with Sparquic.OS_FFI;        use Sparquic.OS_FFI;
-with Sparquic.Server_Engine; use Sparquic.Server_Engine;
+with NakedQUIC.Types;         use NakedQUIC.Types;
+with NakedQUIC.Header;        use NakedQUIC.Header;
+with NakedQUIC.Crypto;        use NakedQUIC.Crypto;
+with NakedQUIC.OS_FFI;        use NakedQUIC.OS_FFI;
+with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
 with NakedWT_Kernel_State;   use NakedWT_Kernel_State;
 
 procedure NakedWT_Kernel_Main is

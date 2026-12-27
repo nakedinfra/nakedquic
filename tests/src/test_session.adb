@@ -1,6 +1,6 @@
 with Ada.Text_IO;
-with Sparquic.Types;   use Sparquic.Types;
-with Sparquic.Session; use Sparquic.Session;
+with NakedQUIC.Types;   use NakedQUIC.Types;
+with NakedQUIC.Session; use NakedQUIC.Session;
 with Test_Runner;      use Test_Runner;
 
 package body Test_Session is
@@ -15,7 +15,7 @@ package body Test_Session is
       Peer_V6  : constant Endpoint := (Addr => Loopback_V6_Addr, Port => 10001);
       Peer_Tmp : Endpoint;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Session ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Session ===");
 
       --  1. Initial table is empty
       Initialize (T);

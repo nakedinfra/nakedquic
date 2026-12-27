@@ -8,7 +8,7 @@ Q3_GENERATIONS="${Q3_GENERATIONS:-5}"
 Q3_GEN_MUTATIONS="${Q3_GEN_MUTATIONS:-10}"
 Q3_PARALLEL="${Q3_PARALLEL:-4}"
 
-WORK_TMP="$(mktemp -d /tmp/sparquic_q3fuzz.XXXXXX)"
+WORK_TMP="$(mktemp -d /tmp/nakedquic_q3fuzz.XXXXXX)"
 SRV_PID=""
 cleanup() {
   if [ -n "$SRV_PID" ] && kill -0 "$SRV_PID" 2>/dev/null; then
@@ -47,9 +47,9 @@ for pyf in q3_root.rglob("*.py"):
     if "/home/ubuntu/hypothesis-db" in txt:
         pyf.write_text(txt.replace("/home/ubuntu/hypothesis-db", hyp_db), encoding="utf-8")
 PY
-printf '<html><body>Sparquic HTTP/3 Fuzz Target</body></html>\n' > "$WORK_TMP/www/index.html"
+printf '<html><body>NakedQUIC HTTP/3 Fuzz Target</body></html>\n' > "$WORK_TMP/www/index.html"
 
-# 3. Build verify-mode Sparquic server & client (all SPARK contracts & Ada runtime checks ON)
+# 3. Build verify-mode NakedQUIC server & client (all SPARK contracts & Ada runtime checks ON)
 cd "$ROOT_DIR"
 make build
 
@@ -96,7 +96,7 @@ echo "=== [Q3Fuzz 2/2] Stateful QUIC + HTTP/3 Generation Fuzzing (-g $Q3_GENERAT
 
 # 5. Strict Post-Fuzz Liveness, Exception, and 1-RTT Handshake Gate
 if ! kill -0 "$SRV_PID" 2>/dev/null; then
-  echo "FAIL: Sparquic server crashed during Q3Fuzz campaign!" >&2
+  echo "FAIL: NakedQUIC server crashed during Q3Fuzz campaign!" >&2
   cat "$WORK_TMP/srv.log" >&2
   exit 1
 fi

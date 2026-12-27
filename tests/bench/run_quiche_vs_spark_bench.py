@@ -96,7 +96,7 @@ def setup_pki_and_assets(tmp: Path) -> dict:
         "distinguished_name = dn\n"
         "prompt = no\n"
         "[dn]\n"
-        "CN = SparquicBench\n"
+        "CN = NakedQUICBench\n"
         "[ca_ext]\n"
         "basicConstraints = critical,CA:TRUE\n"
         "keyUsage = critical,keyCertSign,cRLSign\n"
@@ -219,7 +219,7 @@ def run_one_case(engine: str, workers: int, workload: dict, env_files: dict, tmp
     port = pick_free_udp_port()
     srv_log = tmp / f"{engine}_{workers}w_{workload['name']}.log"
 
-    if engine == "sparquic":
+    if engine == "nakedquic":
         cfg_file = env_files["props_high"] if workload["conns"] > 2500 else env_files["props"]
         cmd = [
             str(SPARK_BIN),
@@ -398,26 +398,26 @@ def build_markdown_report(results: list, workers_filter: int = 4) -> str:
             by_wl.setdefault(r["workload"], {})[r["engine"]] = r
 
     lines = [
-        f"### Sparquic vs Cloudflare `quiche` ({workers_filter}-Worker Head-to-Head — `{platform.system()}-{platform.machine()}`)",
+        f"### NakedQUIC vs Cloudflare `quiche` ({workers_filter}-Worker Head-to-Head — `{platform.system()}-{platform.machine()}`)",
         "",
-        "| Workload | Sparquic Rate | `quiche` Rate | Sparquic p50 / p99 (µs) | `quiche` p50 / p99 (µs) | Sparquic CPU/op | `quiche` CPU/op | Winner |",
+        "| Workload | NakedQUIC Rate | `quiche` Rate | NakedQUIC p50 / p99 (µs) | `quiche` p50 / p99 (µs) | NakedQUIC CPU/op | `quiche` CPU/op | Winner |",
         "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
 
-    sparquic_wins = 0
+    nakedquic_wins = 0
     quiche_wins = 0
 
     for wl_name, pair in by_wl.items():
-        sp = pair.get("sparquic")
+        sp = pair.get("nakedquic")
         qu = pair.get("quiche")
         if not sp or not qu:
             continue
         if sp["mode"] == "hold_conns":
             sp_mem = sp["peak_phys_mib"] if sp["peak_phys_mib"] > 0 else sp["active_rss_mib"]
             qu_mem = qu["peak_phys_mib"] if qu["peak_phys_mib"] > 0 else qu["active_rss_mib"]
-            win = "**Sparquic**" if sp_mem <= qu_mem else "**Cloudflare `quiche`**"
+            win = "**NakedQUIC**" if sp_mem <= qu_mem else "**Cloudflare `quiche`**"
             if sp_mem <= qu_mem:
-                sparquic_wins += 1
+                nakedquic_wins += 1
             else:
                 quiche_wins += 1
             lines.append(
@@ -430,9 +430,9 @@ def build_markdown_report(results: list, workers_filter: int = 4) -> str:
         sp_rate = sp["ops_per_sec"]
         qu_rate = qu["ops_per_sec"]
         if sp_rate >= qu_rate:
-            sparquic_wins += 1
+            nakedquic_wins += 1
             ratio = sp_rate / max(qu_rate, 0.1)
-            win = f"**Sparquic** (`{ratio:.2f}x`)"
+            win = f"**NakedQUIC** (`{ratio:.2f}x`)"
         else:
             quiche_wins += 1
             ratio = qu_rate / max(sp_rate, 0.1)
@@ -444,23 +444,23 @@ def build_markdown_report(results: list, workers_filter: int = 4) -> str:
             f"`{sp['cpu_us_per_op']:.1f} µs` | `{qu['cpu_us_per_op']:.1f} µs` | {win} |"
         )
 
-    overall = "Sparquic" if sparquic_wins >= quiche_wins else "Cloudflare `quiche`"
+    overall = "NakedQUIC" if nakedquic_wins >= quiche_wins else "Cloudflare `quiche`"
     lines += [
         "",
-        f"**Scorecard ({workers_filter}-worker):** **Sparquic `{sparquic_wins}`** — **Cloudflare `quiche` `{quiche_wins}`** → **Overall Winner: `{overall}`**",
+        f"**Scorecard ({workers_filter}-worker):** **NakedQUIC `{nakedquic_wins}`** — **Cloudflare `quiche` `{quiche_wins}`** → **Overall Winner: `{overall}`**",
         "",
     ]
 
     hold_rows = [
-        (wl_name, pair["sparquic"], pair["quiche"])
+        (wl_name, pair["nakedquic"], pair["quiche"])
         for wl_name, pair in by_wl.items()
-        if "sparquic" in pair and "quiche" in pair and pair["sparquic"]["mode"] == "hold_conns"
+        if "nakedquic" in pair and "quiche" in pair and pair["nakedquic"]["mode"] == "hold_conns"
     ]
     if hold_rows:
         lines += [
             f"#### High-Connection Active Memory Scaling ({workers_filter}-Worker)",
             "",
-            "| Conns | Sparquic Idle → Active RSS (`Δ/conn`) | `quiche` Idle → Active RSS (`Δ/conn`) | Sparquic Peak Phys (`ru_maxrss`) | `quiche` Peak Phys (`ru_maxrss`) | RAM Advantage |",
+            "| Conns | NakedQUIC Idle → Active RSS (`Δ/conn`) | `quiche` Idle → Active RSS (`Δ/conn`) | NakedQUIC Peak Phys (`ru_maxrss`) | `quiche` Peak Phys (`ru_maxrss`) | RAM Advantage |",
             "|---:|---:|---:|---:|---:|---|",
         ]
         for _, sp, qu in hold_rows:
@@ -470,7 +470,7 @@ def build_markdown_report(results: list, workers_filter: int = 4) -> str:
             sp_phys = sp["peak_phys_mib"] if sp["peak_phys_mib"] > 0 else sp["active_rss_mib"]
             qu_phys = qu["peak_phys_mib"] if qu["peak_phys_mib"] > 0 else qu["active_rss_mib"]
             ratio = qu_phys / max(sp_phys, 0.1)
-            adv = f"**Sparquic {ratio:.2f}x less Peak RAM**" if sp_phys <= qu_phys else f"`quiche` {1.0/max(ratio,0.01):.2f}x less Peak RAM"
+            adv = f"**NakedQUIC {ratio:.2f}x less Peak RAM**" if sp_phys <= qu_phys else f"`quiche` {1.0/max(ratio,0.01):.2f}x less Peak RAM"
             lines.append(
                 f"| `{c:,}` | `{sp['idle_rss_mib']:.1f} → {sp['active_rss_mib']:.1f} MiB` (`{sp_d:.1f} KiB`) | "
                 f"`{qu['idle_rss_mib']:.1f} → {qu['active_rss_mib']:.1f} MiB` (`{qu_d:.1f} KiB`) | "
@@ -483,7 +483,7 @@ def build_markdown_report(results: list, workers_filter: int = 4) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Sparquic vs Cloudflare quiche head-to-head benchmark")
+    ap = argparse.ArgumentParser(description="NakedQUIC vs Cloudflare quiche head-to-head benchmark")
     ap.add_argument("--smoke", action="store_true", help="Quick smoke benchmark")
     ap.add_argument("--ci", action="store_true", help="CI-sized benchmark with high-connection RSS scaling (4 workers)")
     ap.add_argument("--high-conn", action="store_true", help="Dedicated 250..65,536 active connection RSS scaling sweep (4 workers)")
@@ -499,19 +499,19 @@ def main():
             {"name": "W1_Handshake_Churn", "mode": "handshake_churn", "conns": 8, "ops": 10},
             {"name": "W4_H3_Healthz", "mode": "h3_healthz", "conns": 8, "ops": 20},
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        configs = [("nakedquic", 4), ("quiche", 4)]
     elif args.scale_65k:
         workloads = [
             {"name": f"Hold_{c}_Connections", "mode": "hold_conns", "conns": c, "ops": 1}
             for c in (16384, 32768, 65536)
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        configs = [("nakedquic", 4), ("quiche", 4)]
     elif args.high_conn:
         workloads = [
             {"name": f"Hold_{c}_Connections", "mode": "hold_conns", "conns": c, "ops": 1}
             for c in (250, 1000, 4000, 16384, 32768, 65536)
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        configs = [("nakedquic", 4), ("quiche", 4)]
     elif args.ci:
         workloads = [
             {"name": "W1_Handshake_3Tier_Chain", "mode": "handshake_churn", "conns": 24, "ops": 35},
@@ -525,7 +525,7 @@ def main():
             {"name": "W9_Hold_1000_Connections", "mode": "hold_conns", "conns": 1000, "ops": 1},
             {"name": "W10_Hold_2500_Connections", "mode": "hold_conns", "conns": 2500, "ops": 1},
         ]
-        configs = [("sparquic", 4), ("quiche", 4)]
+        configs = [("nakedquic", 4), ("quiche", 4)]
     else:
         workloads = [
             {"name": "W1_Handshake_3Tier_Chain", "mode": "handshake_churn", "conns": 32, "ops": 50},
@@ -542,10 +542,10 @@ def main():
             {"name": "W9_Hold_2000_Connections", "mode": "hold_conns", "conns": 2000, "ops": 1},
             {"name": "W10_Hold_4000_Connections", "mode": "hold_conns", "conns": 4000, "ops": 1},
         ]
-        configs = [("sparquic", 1), ("quiche", 1), ("sparquic", 4), ("quiche", 4)]
+        configs = [("nakedquic", 1), ("quiche", 1), ("nakedquic", 4), ("quiche", 4)]
 
     results = []
-    with tempfile.TemporaryDirectory(prefix="sparquic_vs_quiche_") as td:
+    with tempfile.TemporaryDirectory(prefix="nakedquic_vs_quiche_") as td:
         tmp = Path(td)
         env_files = setup_pki_and_assets(tmp)
         for wl in workloads:

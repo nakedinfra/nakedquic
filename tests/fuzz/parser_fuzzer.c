@@ -1,4 +1,4 @@
-/* Coverage-guided greybox parser fuzzer for Sparquic Ada/SPARK decoders.
+/* Coverage-guided greybox parser fuzzer for NakedQUIC Ada/SPARK decoders.
  *
  * Uses GCC/Clang -fsanitize-coverage=trace-pc basic-block edge feedback
  * alongside -gnata contract/runtime checks (and ASan/UBSan when enabled)
@@ -13,7 +13,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-extern void sparquic_fuzz_dispatch(int mode, const uint8_t *data, int len);
+extern void nakedquic_fuzz_dispatch(int mode, const uint8_t *data, int len);
 
 #define NUM_MODES 10
 #define MAP_SIZE (1u << 16)
@@ -108,7 +108,7 @@ static int run_one(int mode, const uint8_t *buf, uint32_t len) {
   memset(run_cov, 0, sizeof(run_cov));
   prev_loc = (uint32_t)(mode * 7919u) & (MAP_SIZE - 1u);
 
-  sparquic_fuzz_dispatch(mode, g_cur_buf, (int)len);
+  nakedquic_fuzz_dispatch(mode, g_cur_buf, (int)len);
   mode_execs[mode]++;
 
   int new_cov = 0;
@@ -347,7 +347,7 @@ static uint32_t mutate_buf(int mode, const corpus_entry_t *base, uint8_t *out) {
   return len;
 }
 
-int sparquic_parser_fuzz_run(int seconds_arg, const char *crash_dir) {
+int nakedquic_parser_fuzz_run(int seconds_arg, const char *crash_dir) {
   double seconds = (seconds_arg > 0) ? (double)seconds_arg : 20.0;
   g_crash_dir = (crash_dir && crash_dir[0]) ? crash_dir : NULL;
 

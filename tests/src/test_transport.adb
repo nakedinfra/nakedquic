@@ -1,7 +1,7 @@
 with Ada.Text_IO;
-with Sparquic.Types;     use Sparquic.Types;
-with Sparquic.Client;    use Sparquic.Client;
-with Sparquic.Transport; use Sparquic.Transport;
+with NakedQUIC.Types;     use NakedQUIC.Types;
+with NakedQUIC.Client;    use NakedQUIC.Client;
+with NakedQUIC.Transport; use NakedQUIC.Transport;
 with Test_Runner;        use Test_Runner;
 
 package body Test_Transport is
@@ -16,7 +16,7 @@ package body Test_Transport is
       From    : Endpoint;
       Status  : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Transport (OS Socket Boundary) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Transport (OS Socket Boundary) ===");
 
       Build_Datagram ("UDP_SOCKET_TEST", Msg, Status);
 

@@ -6,10 +6,10 @@ project NakedQUIC_Crypto_Test is
    for Source_Dirs use ("src", "src/naked", "src/quic", "tests/naked");
    for Source_Files use
      ("test_naked_crypto.adb",
-      "sparquic.ads",
-      "sparquic-types.ads",
-      "sparquic-hw_crypto.ads",
-      "sparquic-hw_crypto.adb");
+      "nakedquic.ads",
+      "nakedquic-types.ads",
+      "nakedquic-hw_crypto.ads",
+      "nakedquic-hw_crypto.adb");
    for Object_Dir use "build/obj_crypto";
    for Exec_Dir   use "build/bin_crypto";
    for Main       use ("test_naked_crypto.adb");

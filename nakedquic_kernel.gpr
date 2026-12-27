@@ -1,5 +1,5 @@
 --  Bootable bare-metal x86_64 QEMU kernel for NakedQUIC + HTTP/3 (zero OS)
---  Links full Sparquic.Server_Engine (TLS 1.3 + QUIC v1/v2 + HTTP/3) +
+--  Links full NakedQUIC.Server_Engine (TLS 1.3 + QUIC v1/v2 + HTTP/3) +
 --  pure-Ada/SPARKNaCl crypto + NakedCore VirtIO-Net.
 project NakedQUIC_Kernel is
 
@@ -39,8 +39,8 @@ project NakedQUIC_Kernel is
       "spark_self_test.adb",
       "quic_server_main.adb",
       "quic_client_main.adb",
-      "sparquic-worker_pool.ads",
-      "sparquic-worker_pool.adb");
+      "nakedquic-worker_pool.ads",
+      "nakedquic-worker_pool.adb");
 
    for Object_Dir use "build/kernel/obj";
    for Exec_Dir   use "build/kernel";

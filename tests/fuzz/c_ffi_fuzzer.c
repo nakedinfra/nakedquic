@@ -187,7 +187,7 @@ int main(int argc, char **argv) {
   if (argc >= 4)
     key_path = argv[3];
 
-  snprintf(g_tmp_dir, sizeof(g_tmp_dir), "/tmp/sparquic_c_fuzz_%d", (int)getpid());
+  snprintf(g_tmp_dir, sizeof(g_tmp_dir), "/tmp/nakedquic_c_fuzz_%d", (int)getpid());
   mkdir(g_tmp_dir, 0755);
   snprintf(g_www_dir, sizeof(g_www_dir), "%s/www", g_tmp_dir);
   mkdir(g_www_dir, 0755);
@@ -196,7 +196,7 @@ int main(int argc, char **argv) {
     snprintf(idx, sizeof(idx), "%s/index.html", g_www_dir);
     FILE *wf = fopen(idx, "wb");
     if (wf) {
-      fwrite("<h1>Sparquic OK</h1>\n", 1, 21, wf);
+      fwrite("<h1>NakedQUIC OK</h1>\n", 1, 21, wf);
       fclose(wf);
     }
   }

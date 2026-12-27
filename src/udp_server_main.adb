@@ -1,9 +1,9 @@
 pragma SPARK_Mode (On);
 
 with Ada.Text_IO;
-with Sparquic.Types;     use Sparquic.Types;
-with Sparquic.Server;    use Sparquic.Server;
-with Sparquic.Transport; use Sparquic.Transport;
+with NakedQUIC.Types;     use NakedQUIC.Types;
+with NakedQUIC.Server;    use NakedQUIC.Server;
+with NakedQUIC.Transport; use NakedQUIC.Transport;
 
 procedure UDP_Server_Main with
   SPARK_Mode => On

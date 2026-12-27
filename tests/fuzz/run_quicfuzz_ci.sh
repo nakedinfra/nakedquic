@@ -11,7 +11,7 @@ if [ "$(uname -s)" != "Linux" ]; then
   exit 1
 fi
 
-WORK_TMP="$(mktemp -d /tmp/sparquic_quicfuzz.XXXXXX)"
+WORK_TMP="$(mktemp -d /tmp/nakedquic_quicfuzz.XXXXXX)"
 cleanup() {
   rm -rf "$WORK_TMP"
 }
@@ -50,9 +50,9 @@ else
   )
 fi
 
-# 2. Instrument isolated copy of Sparquic with deferred forkserver + trace-pc + C UBSan + Ada contract checks
+# 2. Instrument isolated copy of NakedQUIC with deferred forkserver + trace-pc + C UBSan + Ada contract checks
 mkdir -p "$WORK_TMP/target" "$WORK_TMP/www"
-printf '<html><body>Sparquic Greybox Target</body></html>\n' > "$WORK_TMP/www/index.html"
+printf '<html><body>NakedQUIC Greybox Target</body></html>\n' > "$WORK_TMP/www/index.html"
 
 (
   cd "$ROOT_DIR"
@@ -74,7 +74,7 @@ void quic_afl_defer_init(void) {
 }
 EOF
 
-python3 - "$WORK_TMP/target/src/quic/quic_server_main.adb" "$WORK_TMP/target/spark.adc" "$WORK_TMP/target/src/quic/sparquic-worker_pool.ads" <<'PY'
+python3 - "$WORK_TMP/target/src/quic/quic_server_main.adb" "$WORK_TMP/target/spark.adc" "$WORK_TMP/target/src/quic/nakedquic-worker_pool.ads" <<'PY'
 import sys
 p, adc_p, wp_p = sys.argv[1], sys.argv[2], sys.argv[3]
 adc = (
@@ -85,10 +85,10 @@ adc = (
 )
 open(adc_p, "w").write(adc)
 wp = open(wp_p).read()
-assert "pragma Elaborate_All (Sparquic.OS_FFI);\n" in wp, "Worker_Pool Elaborate_All anchor not found"
+assert "pragma Elaborate_All (NakedQUIC.OS_FFI);\n" in wp, "Worker_Pool Elaborate_All anchor not found"
 wp = wp.replace(
-    "pragma Elaborate_All (Sparquic.OS_FFI);\n",
-    "pragma Elaborate_All (Sparquic.OS_FFI);\npragma Elaborate_All (Sparquic.Server_State);\n",
+    "pragma Elaborate_All (NakedQUIC.OS_FFI);\n",
+    "pragma Elaborate_All (NakedQUIC.OS_FFI);\npragma Elaborate_All (NakedQUIC.Server_State);\n",
     1,
 )
 open(wp_p, "w").write(wp)
@@ -117,10 +117,10 @@ s = s.replace(
 open(p, "w").write(s)
 PY
 
-echo "=== Compiling instrumented Sparquic (verify + trace-pc + C UBSan) ==="
+echo "=== Compiling instrumented NakedQUIC (verify + trace-pc + C UBSan) ==="
 (
   cd "$WORK_TMP/target"
-  gprbuild -p -P sparquic.gpr \
+  gprbuild -p -P nakedquic.gpr \
     -XTARGET_OS=linux -XBUILD_MODE=verify \
     -XQUIC_C_ARCH="$C_ARCH" \
     -XOPENSSL_INC="$OSSL_INC" -XOPENSSL_LIB="$OSSL_LIB" \
@@ -130,7 +130,7 @@ echo "=== Compiling instrumented Sparquic (verify + trace-pc + C UBSan) ==="
     -largs "$QF_DIR/aflnet/afl-trace-pc-rt.o" -fsanitize=undefined
 )
 
-# 3. Assemble multi-implementation QUIC v1 seed corpus + live Sparquic handshake seed
+# 3. Assemble multi-implementation QUIC v1 seed corpus + live NakedQUIC handshake seed
 mkdir -p "$WORK_TMP/seeds" "$WORK_TMP/seeds_y"
 for impl in picoquic ngtcp2 google_quiche quicly xquic lsquic; do
   if compgen -G "$QF_DIR/seed/${impl}_seed/*.raw" >/dev/null; then
@@ -141,7 +141,7 @@ done
 "$WORK_TMP/target/bin/quic_server_main" --workers 1 --port 4444 --dev-cert --www "$WORK_TMP/www" >/dev/null 2>&1 &
 SPID=$!
 sleep 0.2
-python3 - "$WORK_TMP/seeds/sparquic_client.raw" <<'PY' &
+python3 - "$WORK_TMP/seeds/nakedquic_client.raw" <<'PY' &
 import socket, select, sys, time
 out_path = sys.argv[1]
 c_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -173,7 +173,7 @@ wait "$PPID1"
 kill -TERM "$SPID" 2>/dev/null || true
 wait "$SPID" 2>/dev/null || true
 
-cp "$WORK_TMP/seeds/sparquic_client.raw" "$WORK_TMP/seeds_y/"
+cp "$WORK_TMP/seeds/nakedquic_client.raw" "$WORK_TMP/seeds_y/"
 [ -f "$WORK_TMP/seeds/picoquic.raw" ] && cp "$WORK_TMP/seeds/picoquic.raw" "$WORK_TMP/seeds_y/"
 
 export AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1 AFL_NO_UI=1

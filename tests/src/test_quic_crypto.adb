@@ -1,16 +1,16 @@
 with Ada.Text_IO;
-with Sparquic.Types;          use Sparquic.Types;
-with Sparquic.Header;         use Sparquic.Header;
-with Sparquic.Frame;          use Sparquic.Frame;
-with Sparquic.Packet_Number;  use Sparquic.Packet_Number;
-with Sparquic.SHA256;            use Sparquic.SHA256;
-with Sparquic.SHA512;
-with Sparquic.AES_GCM;           use Sparquic.AES_GCM;
-with Sparquic.ChaCha20_Poly1305; use Sparquic.ChaCha20_Poly1305;
-with Sparquic.ECDSA_P256;        use Sparquic.ECDSA_P256;
-with Sparquic.Crypto;            use Sparquic.Crypto;
-with Sparquic.Initial_Packet;    use Sparquic.Initial_Packet;
-with Sparquic.Protected_Packet;  use Sparquic.Protected_Packet;
+with NakedQUIC.Types;          use NakedQUIC.Types;
+with NakedQUIC.Header;         use NakedQUIC.Header;
+with NakedQUIC.Frame;          use NakedQUIC.Frame;
+with NakedQUIC.Packet_Number;  use NakedQUIC.Packet_Number;
+with NakedQUIC.SHA256;            use NakedQUIC.SHA256;
+with NakedQUIC.SHA512;
+with NakedQUIC.AES_GCM;           use NakedQUIC.AES_GCM;
+with NakedQUIC.ChaCha20_Poly1305; use NakedQUIC.ChaCha20_Poly1305;
+with NakedQUIC.ECDSA_P256;        use NakedQUIC.ECDSA_P256;
+with NakedQUIC.Crypto;            use NakedQUIC.Crypto;
+with NakedQUIC.Initial_Packet;    use NakedQUIC.Initial_Packet;
+with NakedQUIC.Protected_Packet;  use NakedQUIC.Protected_Packet;
 with Test_Runner;             use Test_Runner;
 
 package body Test_QUIC_Crypto is
@@ -21,7 +21,7 @@ package body Test_QUIC_Crypto is
       Full   : Packet_Number_Value;
       Status : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Packet_Number (RFC 9000 A.2/A.3) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Packet_Number (RFC 9000 A.2/A.3) ===");
 
       --  1. RFC 9000 Appendix A.2: Encoded_PN_Length examples
       Check ("RFC 9000 A.2: PN=0xAC5C02, Largest_Acked=0xABE8BC => 2 bytes",
@@ -107,20 +107,20 @@ package body Test_QUIC_Crypto is
       Check ("FIPS 197 Appendix C.1 AES-128 Encrypt_Block exact match",
              Encrypt_Block (AES_Key, AES_PT) = AES_Exp);
 
-      Sparquic.AES_GCM.Seal (Zero_Key, Zero_Nonce, Empty_Bytes, Empty_Bytes, CT0, Tag);
+      NakedQUIC.AES_GCM.Seal (Zero_Key, Zero_Nonce, Empty_Bytes, Empty_Bytes, CT0, Tag);
       Check ("NIST SP 800-38D AES-128-GCM TC1 (empty) tag match", Tag = GCM_Exp_Tag_1);
 
-      Sparquic.AES_GCM.Seal (Zero_Key, Zero_Nonce, Empty_Bytes, Zero_Block, CT16, Tag);
+      NakedQUIC.AES_GCM.Seal (Zero_Key, Zero_Nonce, Empty_Bytes, Zero_Block, CT16, Tag);
       Check ("NIST SP 800-38D AES-128-GCM TC2 (16B zero) CT & tag match",
              CT16 = GCM_Exp_CT_2 and then Tag = GCM_Exp_Tag_2);
 
-      Sparquic.AES_GCM.Open (Zero_Key, Zero_Nonce, Empty_Bytes, CT16, Tag, PT16, Status);
+      NakedQUIC.AES_GCM.Open (Zero_Key, Zero_Nonce, Empty_Bytes, CT16, Tag, PT16, Status);
       Check ("AES-128-GCM Open recovers exact plaintext",
              Status = Ok and then PT16 = Zero_Block);
 
       --  Tampered tag must fail and zero plaintext
       Tag (16) := Tag (16) xor 16#01#;
-      Sparquic.AES_GCM.Open (Zero_Key, Zero_Nonce, Empty_Bytes, CT16, Tag, PT16, Status);
+      NakedQUIC.AES_GCM.Open (Zero_Key, Zero_Nonce, Empty_Bytes, CT16, Tag, PT16, Status);
       Check ("AES-128-GCM rejects tampered tag with Auth_Failed and zeroed PT",
              Status = Auth_Failed and then PT16 = Zero_Block);
    end Run_SHA256_AES_Tests;
@@ -178,7 +178,7 @@ package body Test_QUIC_Crypto is
       C1, C2      : Natural;
       Status      : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Crypto & Initial_Packet (RFC 9001 A.1) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Crypto & Initial_Packet (RFC 9001 A.1) ===");
 
       Derive_Initial_Keys (DCID, Cli_Keys, Srv_Keys);
 
@@ -325,13 +325,13 @@ package body Test_QUIC_Crypto is
       Check ("RFC 8439 2.5.2 Poly1305 MAC exact vector match",
              Poly1305_MAC (Poly_OTK, CFRG_Msg) = Exp_Poly);
 
-      Sparquic.ChaCha20_Poly1305.Seal (Poly_OTK, CC_Nonce, CC_AAD, CC_PT, CC_CT, CC_Tag);
-      Sparquic.ChaCha20_Poly1305.Open (Poly_OTK, CC_Nonce, CC_AAD, CC_CT, CC_Tag, CC_Dec, CC_St);
+      NakedQUIC.ChaCha20_Poly1305.Seal (Poly_OTK, CC_Nonce, CC_AAD, CC_PT, CC_CT, CC_Tag);
+      NakedQUIC.ChaCha20_Poly1305.Open (Poly_OTK, CC_Nonce, CC_AAD, CC_CT, CC_Tag, CC_Dec, CC_St);
       Check ("ChaCha20-Poly1305 AEAD Seal/Open round-trip exact match",
              CC_St = Ok and then CC_Dec = CC_PT);
 
       CC_Tag (1) := CC_Tag (1) xor 16#80#;
-      Sparquic.ChaCha20_Poly1305.Open (Poly_OTK, CC_Nonce, CC_AAD, CC_CT, CC_Tag, CC_Dec, CC_St);
+      NakedQUIC.ChaCha20_Poly1305.Open (Poly_OTK, CC_Nonce, CC_AAD, CC_CT, CC_Tag, CC_Dec, CC_St);
       Check ("ChaCha20-Poly1305 rejects tampered tag & zeroizes plaintext",
              CC_St = Auth_Failed and then CC_Dec = [1 .. 16 => 0]);
 
@@ -358,14 +358,14 @@ package body Test_QUIC_Crypto is
    procedure Run_SHA384_AES256_Tests is
       Empty_Bytes : constant Byte_Array (1 .. 0) := [others => 0];
       ABC_Bytes   : constant Byte_Array (1 .. 3) := [16#61#, 16#62#, 16#63#];
-      Exp_384_Empty : constant Sparquic.SHA512.SHA384_Digest :=
+      Exp_384_Empty : constant NakedQUIC.SHA512.SHA384_Digest :=
         [16#38#, 16#B0#, 16#60#, 16#A7#, 16#51#, 16#AC#, 16#96#, 16#38#,
          16#4C#, 16#D9#, 16#32#, 16#7E#, 16#B1#, 16#B1#, 16#E3#, 16#6A#,
          16#21#, 16#FD#, 16#B7#, 16#11#, 16#14#, 16#BE#, 16#07#, 16#43#,
          16#4C#, 16#0C#, 16#C7#, 16#BF#, 16#63#, 16#F6#, 16#E1#, 16#DA#,
          16#27#, 16#4E#, 16#DE#, 16#BF#, 16#E7#, 16#6F#, 16#65#, 16#FB#,
          16#D5#, 16#1A#, 16#D2#, 16#F1#, 16#48#, 16#98#, 16#B9#, 16#5B#];
-      Exp_384_ABC : constant Sparquic.SHA512.SHA384_Digest :=
+      Exp_384_ABC : constant NakedQUIC.SHA512.SHA384_Digest :=
         [16#CB#, 16#00#, 16#75#, 16#3F#, 16#45#, 16#A3#, 16#5E#, 16#8B#,
          16#B5#, 16#A0#, 16#3D#, 16#69#, 16#9A#, 16#C6#, 16#50#, 16#07#,
          16#27#, 16#2C#, 16#32#, 16#AB#, 16#0E#, 16#DE#, 16#D1#, 16#63#,
@@ -401,7 +401,7 @@ package body Test_QUIC_Crypto is
       Dec16     : AES128_Block;
       Tag       : GCM_Tag;
       St        : Status_Code;
-      Sec384    : constant Sparquic.SHA512.SHA384_Digest := [others => 16#5A#];
+      Sec384    : constant NakedQUIC.SHA512.SHA384_Digest := [others => 16#5A#];
       Keys256   : QUIC_Keys;
       DCID      : constant Connection_ID := (Length => 8, Data => [1 .. 8 => 16#BC#, others => 0]);
       Ping_Frm  : constant Byte_Array (1 .. 1) := [1 => 16#01#];
@@ -410,9 +410,9 @@ package body Test_QUIC_Crypto is
    begin
       Ada.Text_IO.Put_Line ("=== Suite: Pure SPARK SHA-384 & AES-256-GCM (0x1302) ===");
       Check ("FIPS 180-4 SHA-384('') exact digest match",
-             Sparquic.SHA512.Hash_384 (Empty_Bytes) = Exp_384_Empty);
+             NakedQUIC.SHA512.Hash_384 (Empty_Bytes) = Exp_384_Empty);
       Check ("FIPS 180-4 SHA-384('abc') exact digest match",
-             Sparquic.SHA512.Hash_384 (ABC_Bytes) = Exp_384_ABC);
+             NakedQUIC.SHA512.Hash_384 (ABC_Bytes) = Exp_384_ABC);
       Check ("FIPS 197 C.3 AES-256 Encrypt_Block_256 exact match",
              Encrypt_Block_256 (Key256, PT16) = Exp_AES256);
 

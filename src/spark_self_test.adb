@@ -1,10 +1,10 @@
 pragma SPARK_Mode (On);
 
 with Ada.Text_IO;
-with Sparquic.Types;  use Sparquic.Types;
-with Sparquic.Packet; use Sparquic.Packet;
-with Sparquic.Server; use Sparquic.Server;
-with Sparquic.Client; use Sparquic.Client;
+with NakedQUIC.Types;  use NakedQUIC.Types;
+with NakedQUIC.Packet; use NakedQUIC.Packet;
+with NakedQUIC.Server; use NakedQUIC.Server;
+with NakedQUIC.Client; use NakedQUIC.Client;
 
 --  100% SPARK Platinum in-memory self-test (zero SPARK_Mode => Off in closure).
 --  Tests both IPv4 (RFC 768) and IPv6 (RFC 8200) UDP packets & dual-stack peers.

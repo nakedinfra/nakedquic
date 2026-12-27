@@ -1,5 +1,5 @@
 // Live post-handshake QUIC + HTTP/3 semantic, property, QPACK Header-Accordion,
-// and QuicDrawH3 synchronized-FIN concurrency fuzzer targeting Sparquic.
+// and QuicDrawH3 synchronized-FIN concurrency fuzzer targeting NakedQUIC.
 package main
 
 import (

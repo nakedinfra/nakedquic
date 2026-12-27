@@ -1,10 +1,10 @@
 with Ada.Text_IO;
-with Sparquic.Types;  use Sparquic.Types;
-with Sparquic.VarInt; use Sparquic.VarInt;
-with Sparquic.Header; use Sparquic.Header;
-with Sparquic.Frame;           use Sparquic.Frame;
-with Sparquic.Protocol_Config; use Sparquic.Protocol_Config;
-with Sparquic.TLS13;           use Sparquic.TLS13;
+with NakedQUIC.Types;  use NakedQUIC.Types;
+with NakedQUIC.VarInt; use NakedQUIC.VarInt;
+with NakedQUIC.Header; use NakedQUIC.Header;
+with NakedQUIC.Frame;           use NakedQUIC.Frame;
+with NakedQUIC.Protocol_Config; use NakedQUIC.Protocol_Config;
+with NakedQUIC.TLS13;           use NakedQUIC.TLS13;
 with Test_Runner;              use Test_Runner;
 
 package body Test_QUIC_Modules is
@@ -16,7 +16,7 @@ package body Test_QUIC_Modules is
       Consumed : Natural;
       Status   : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.VarInt (RFC 9000 Section 16 & A.1) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.VarInt (RFC 9000 Section 16 & A.1) ===");
 
       --  1. RFC 9000 Section A.1: 1-byte vector 37 == 0x25
       Encode (37, Buf, 1, Written, Status);
@@ -95,7 +95,7 @@ package body Test_QUIC_Modules is
       Consumed : Natural;
       Status   : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Header (RFC 9000 Section 17) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Header (RFC 9000 Section 17) ===");
 
       --  1. Initial Long Header (QUIC v1, 8-byte DCID, 4-byte SCID)
       LH_In :=
@@ -175,7 +175,7 @@ package body Test_QUIC_Modules is
       Consumed : Natural;
       Status   : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Frame (RFC 9000 Section 19) ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Frame (RFC 9000 Section 19) ===");
 
       --  1. PING frame
       Encode_Ping (Buf, 1, Written, Status);

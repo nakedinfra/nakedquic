@@ -9,5 +9,5 @@ package Fuzz_Dispatch is
    with
      Export        => True,
      Convention    => C,
-     External_Name => "sparquic_fuzz_dispatch";
+     External_Name => "nakedquic_fuzz_dispatch";
 end Fuzz_Dispatch;

@@ -4,20 +4,20 @@ with Ada.Streams.Stream_IO;
 with Ada.Text_IO;     use Ada.Text_IO;
 with GNAT.OS_Lib;
 with Test_Runner;     use Test_Runner;
-with Sparquic.Types;  use Sparquic.Types;
-with Sparquic.VarInt; use Sparquic.VarInt;
-with Sparquic.Header; use Sparquic.Header;
-with Sparquic.Frame;  use Sparquic.Frame;
-with Sparquic.QPACK;  use Sparquic.QPACK;
-with Sparquic.HTTP3;      use Sparquic.HTTP3;
-with Sparquic.Stream;     use Sparquic.Stream;
-with Sparquic.ECDSA_P256; use Sparquic.ECDSA_P256;
-with Sparquic.X25519;
-with Sparquic.TLS13;      use Sparquic.TLS13;
-with Sparquic.Crypto;     use Sparquic.Crypto;
-with Sparquic.Recovery;   use Sparquic.Recovery;
-with Sparquic.Connection; use Sparquic.Connection;
-with Sparquic.App_Config; use Sparquic.App_Config;
+with NakedQUIC.Types;  use NakedQUIC.Types;
+with NakedQUIC.VarInt; use NakedQUIC.VarInt;
+with NakedQUIC.Header; use NakedQUIC.Header;
+with NakedQUIC.Frame;  use NakedQUIC.Frame;
+with NakedQUIC.QPACK;  use NakedQUIC.QPACK;
+with NakedQUIC.HTTP3;      use NakedQUIC.HTTP3;
+with NakedQUIC.Stream;     use NakedQUIC.Stream;
+with NakedQUIC.ECDSA_P256; use NakedQUIC.ECDSA_P256;
+with NakedQUIC.X25519;
+with NakedQUIC.TLS13;      use NakedQUIC.TLS13;
+with NakedQUIC.Crypto;     use NakedQUIC.Crypto;
+with NakedQUIC.Recovery;   use NakedQUIC.Recovery;
+with NakedQUIC.Connection; use NakedQUIC.Connection;
+with NakedQUIC.App_Config; use NakedQUIC.App_Config;
 with Interfaces;
 with Interfaces.C;
 with Interfaces.C.Strings;
@@ -44,7 +44,7 @@ package body Test_HTTP3_QPACK is
 
    procedure Run is
    begin
-      Put_Line ("=== Suite: Sparquic.QPACK / HTTP3 / RFC 9218 Priorities ===");
+      Put_Line ("=== Suite: NakedQUIC.QPACK / HTTP3 / RFC 9218 Priorities ===");
 
       --  1. QPACK 99-entry RFC 9204 Appendix A static table verification
       declare
@@ -264,7 +264,7 @@ package body Test_HTTP3_QPACK is
                    "ECHO: /spark-h3"));
       end;
 
-      --  7. RFC 9218 Stream Priority Scheduler in Sparquic.Stream
+      --  7. RFC 9218 Stream Priority Scheduler in NakedQUIC.Stream
       declare
          M                : Stream_Manager := Default_Stream_Manager;
          Idx_Lo, Idx_Hi, Idx_Inc1, Idx_Inc2 : Stream_Index;
@@ -538,7 +538,7 @@ package body Test_HTTP3_QPACK is
          CSID       : Session_ID_Bytes;
          CSID_L     : Session_ID_Length;
          CKex       : Key_Exchange_Group;
-         CX         : Sparquic.X25519.X25519_Key;
+         CX         : NakedQUIC.X25519.X25519_Key;
          CP         : P256_Public_Point;
          Hybrid     : Hybrid_Client_Share;
          Need_H     : Boolean;

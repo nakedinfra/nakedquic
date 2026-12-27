@@ -1,14 +1,14 @@
 pragma SPARK_Mode (On);
 
 with Ada.Text_IO;
-with Sparquic.Types;         use Sparquic.Types;
-with Sparquic.OS_FFI;        use Sparquic.OS_FFI;
-with Sparquic.Transport;     use Sparquic.Transport;
-with Sparquic.App_Config;    use Sparquic.App_Config;
-with Sparquic.Connection;    use Sparquic.Connection;
-with Sparquic.Server_Engine; use Sparquic.Server_Engine;
-with Sparquic.Server_State;  use Sparquic.Server_State;
-with Sparquic.Worker_Pool;   use Sparquic.Worker_Pool;
+with NakedQUIC.Types;         use NakedQUIC.Types;
+with NakedQUIC.OS_FFI;        use NakedQUIC.OS_FFI;
+with NakedQUIC.Transport;     use NakedQUIC.Transport;
+with NakedQUIC.App_Config;    use NakedQUIC.App_Config;
+with NakedQUIC.Connection;    use NakedQUIC.Connection;
+with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
+with NakedQUIC.Server_State;  use NakedQUIC.Server_State;
+with NakedQUIC.Worker_Pool;   use NakedQUIC.Worker_Pool;
 
 procedure QUIC_Server_Main is
    Shared_Cfg      : Server_Shared_Config;

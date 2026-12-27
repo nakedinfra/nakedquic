@@ -1,8 +1,8 @@
 with Ada.Text_IO;
-with Sparquic.Types;   use Sparquic.Types;
-with Sparquic.Session; use Sparquic.Session;
-with Sparquic.Server;  use Sparquic.Server;
-with Sparquic.Client;  use Sparquic.Client;
+with NakedQUIC.Types;   use NakedQUIC.Types;
+with NakedQUIC.Session; use NakedQUIC.Session;
+with NakedQUIC.Server;  use NakedQUIC.Server;
+with NakedQUIC.Client;  use NakedQUIC.Client;
 with Test_Runner;      use Test_Runner;
 
 package body Test_Server_Client is
@@ -21,7 +21,7 @@ package body Test_Server_Client is
       Valid        : Boolean;
       Status       : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Types / Server / Client ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Types / Server / Client ===");
 
       --  1. QUIC Long Header detection (RFC 9000 Section 17.2)
       Req := Empty_Datagram;

@@ -1,6 +1,6 @@
 [
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W1_Handshake_3Tier_Chain",
     "mode": "handshake_churn",
@@ -50,7 +50,7 @@
     "ru_maxrss_mib": 55.03
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W1_Handshake_3Tier_Chain",
     "mode": "handshake_churn",
@@ -100,7 +100,7 @@
     "ru_maxrss_mib": 97.25
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W2a_Stream_Echo_64B_12s",
     "mode": "stream_echo_64b",
@@ -150,7 +150,7 @@
     "ru_maxrss_mib": 5.61
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W2a_Stream_Echo_64B_12s",
     "mode": "stream_echo_64b",
@@ -200,7 +200,7 @@
     "ru_maxrss_mib": 8.67
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W2b_Stream_Echo_64B_128s",
     "mode": "stream_echo_64b",
@@ -250,7 +250,7 @@
     "ru_maxrss_mib": 8.55
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W2b_Stream_Echo_64B_128s",
     "mode": "stream_echo_64b",
@@ -300,7 +300,7 @@
     "ru_maxrss_mib": 11.55
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W3a_Stream_Echo_4KiB_12s",
     "mode": "stream_echo_4k",
@@ -350,7 +350,7 @@
     "ru_maxrss_mib": 5.8
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W3a_Stream_Echo_4KiB_12s",
     "mode": "stream_echo_4k",
@@ -400,7 +400,7 @@
     "ru_maxrss_mib": 8.75
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W3b_Stream_Echo_4KiB_128s",
     "mode": "stream_echo_4k",
@@ -450,7 +450,7 @@
     "ru_maxrss_mib": 9.44
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W3b_Stream_Echo_4KiB_128s",
     "mode": "stream_echo_4k",
@@ -500,7 +500,7 @@
     "ru_maxrss_mib": 13.48
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W4a_HTTP3_GET_Healthz_12s",
     "mode": "h3_healthz",
@@ -550,7 +550,7 @@
     "ru_maxrss_mib": 5.83
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W4a_HTTP3_GET_Healthz_12s",
     "mode": "h3_healthz",
@@ -600,7 +600,7 @@
     "ru_maxrss_mib": 8.78
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W4b_HTTP3_GET_Healthz_128s",
     "mode": "h3_healthz",
@@ -650,7 +650,7 @@
     "ru_maxrss_mib": 8.95
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W4b_HTTP3_GET_Healthz_128s",
     "mode": "h3_healthz",
@@ -700,7 +700,7 @@
     "ru_maxrss_mib": 12.08
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W5_HTTP3_Static_128KiB",
     "mode": "h3_static_128k",
@@ -750,7 +750,7 @@
     "ru_maxrss_mib": 43.5
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W5_HTTP3_Static_128KiB",
     "mode": "h3_static_128k",
@@ -800,7 +800,7 @@
     "ru_maxrss_mib": 48.33
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W6_Stateless_Retry_Flood",
     "mode": "retry_churn",
@@ -850,7 +850,7 @@
     "ru_maxrss_mib": 27.36
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W6_Stateless_Retry_Flood",
     "mode": "retry_churn",
@@ -900,7 +900,7 @@
     "ru_maxrss_mib": 39.28
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W7_mTLS_3Tier_Fullchain",
     "mode": "mtls_churn",
@@ -950,7 +950,7 @@
     "ru_maxrss_mib": 48.17
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W7_mTLS_3Tier_Fullchain",
     "mode": "mtls_churn",
@@ -1000,7 +1000,7 @@
     "ru_maxrss_mib": 77.3
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 1,
     "workload": "W8_Hold_500_Connections",
     "mode": "hold_conns",
@@ -1050,7 +1050,7 @@
     "ru_maxrss_mib": 41.72
   },
   {
-    "engine": "sparquic",
+    "engine": "nakedquic",
     "workers": 4,
     "workload": "W8_Hold_500_Connections",
     "mode": "hold_conns",

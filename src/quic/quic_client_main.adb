@@ -1,17 +1,17 @@
 pragma SPARK_Mode (On);
 
 with Ada.Text_IO;
-with Sparquic.Types;            use Sparquic.Types;
-with Sparquic.VarInt;           use Sparquic.VarInt;
-with Sparquic.Header;           use Sparquic.Header;
-with Sparquic.Packet_Number;    use Sparquic.Packet_Number;
-with Sparquic.Frame;            use Sparquic.Frame;
-with Sparquic.Protected_Packet; use Sparquic.Protected_Packet;
-with Sparquic.X25519;           use Sparquic.X25519;
-with Sparquic.TLS13;            use Sparquic.TLS13;
-with Sparquic.Client;           use Sparquic.Client;
-with Sparquic.Connection;       use Sparquic.Connection;
-with Sparquic.Transport;        use Sparquic.Transport;
+with NakedQUIC.Types;            use NakedQUIC.Types;
+with NakedQUIC.VarInt;           use NakedQUIC.VarInt;
+with NakedQUIC.Header;           use NakedQUIC.Header;
+with NakedQUIC.Packet_Number;    use NakedQUIC.Packet_Number;
+with NakedQUIC.Frame;            use NakedQUIC.Frame;
+with NakedQUIC.Protected_Packet; use NakedQUIC.Protected_Packet;
+with NakedQUIC.X25519;           use NakedQUIC.X25519;
+with NakedQUIC.TLS13;            use NakedQUIC.TLS13;
+with NakedQUIC.Client;           use NakedQUIC.Client;
+with NakedQUIC.Connection;       use NakedQUIC.Connection;
+with NakedQUIC.Transport;        use NakedQUIC.Transport;
 
 --  100% SPARK Platinum live QUIC v1 Client over IPv4 or IPv6
 --  (honoring --bind <ip>, --port <port>, --ipv6, --ca <path>, --host <name>, --dev-cert).

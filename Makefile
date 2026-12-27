@@ -51,14 +51,14 @@ build:
 	@if [ -f bin/.build_mode ] && [ "$$(cat bin/.build_mode)" != "verify" ]; then \
 	  rm -f bin/udp_server_main* bin/udp_client_main* bin/spark_self_test* bin/quic_server_main* bin/quic_client_main*; \
 	fi
-	$(GPRBUILD) -p -P sparquic.gpr $(GPR_EXT)
+	$(GPRBUILD) -p -P nakedquic.gpr $(GPR_EXT)
 	@mkdir -p bin && printf "verify" > bin/.build_mode
 
 release:
 	@if [ ! -f bin/.build_mode ] || [ "$$(cat bin/.build_mode)" != "release" ]; then \
 	  rm -f bin/udp_server_main* bin/udp_client_main* bin/spark_self_test* bin/quic_server_main* bin/quic_client_main*; \
 	fi
-	$(GPRBUILD) -p -P sparquic.gpr -XBUILD_MODE=release $(GPR_EXT)
+	$(GPRBUILD) -p -P nakedquic.gpr -XBUILD_MODE=release $(GPR_EXT)
 	@mkdir -p bin && printf "release" > bin/.build_mode
 
 WHY3_CACHE_DIR := $(CURDIR)/.why3_cache
@@ -72,13 +72,13 @@ prove:
 	if mkdir -p "$(WHY3_CACHE_DIR)" 2>/dev/null && [ -w "$(WHY3_CACHE_DIR)" ]; then \
 	  CACHE_ARG="--memcached-server=file:$(WHY3_CACHE_DIR)"; \
 	fi; \
-	for u in sparquic-tls13.adb sparquic-qpack.adb sparquic-http3.adb sparquic-connection.adb sparquic-server_engine.adb sparquic-worker_pool.adb quic_server_main.adb; do \
+	for u in nakedquic-tls13.adb nakedquic-qpack.adb nakedquic-http3.adb nakedquic-connection.adb nakedquic-server_engine.adb nakedquic-worker_pool.adb quic_server_main.adb; do \
 	  stem="$${u%.*}"; \
 	  if [ ! -f "obj/gnatprove/$$stem.spark" ]; then \
-	    $(GNATPROVE) -P sparquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u "$$u" || exit $$?; \
+	    $(GNATPROVE) -P nakedquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u "$$u" || exit $$?; \
 	  fi; \
 	done; \
-	$(GNATPROVE) -P sparquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG
+	$(GNATPROVE) -P nakedquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG
 
 prove-core:
 	@ulimit -n 8192 2>/dev/null || true; \
@@ -86,7 +86,7 @@ prove-core:
 	if mkdir -p "$(WHY3_CACHE_DIR)" 2>/dev/null && [ -w "$(WHY3_CACHE_DIR)" ]; then \
 	  CACHE_ARG="--memcached-server=file:$(WHY3_CACHE_DIR)"; \
 	fi; \
-	$(GNATPROVE) -P sparquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u sparquic.ads sparquic-types.ads sparquic-packet.ads sparquic-packet.adb sparquic-session.ads sparquic-session.adb sparquic-server.ads sparquic-server.adb sparquic-client.ads sparquic-client.adb spark_self_test.adb
+	$(GNATPROVE) -P nakedquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u nakedquic.ads nakedquic-types.ads nakedquic-packet.ads nakedquic-packet.adb nakedquic-session.ads nakedquic-session.adb nakedquic-server.ads nakedquic-server.adb nakedquic-client.ads nakedquic-client.adb spark_self_test.adb
 
 prove-unit:
 	@ulimit -n 8192 2>/dev/null || true; \
@@ -94,7 +94,7 @@ prove-unit:
 	if mkdir -p "$(WHY3_CACHE_DIR)" 2>/dev/null && [ -w "$(WHY3_CACHE_DIR)" ]; then \
 	  CACHE_ARG="--memcached-server=file:$(WHY3_CACHE_DIR)"; \
 	fi; \
-	$(GNATPROVE) -P sparquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u $(UNIT)
+	$(GNATPROVE) -P nakedquic.gpr $(GPR_EXT) $(PROVE_FLAGS) $$CACHE_ARG -u $(UNIT)
 
 test: build
 	./bin/spark_self_test

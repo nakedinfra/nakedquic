@@ -15,7 +15,7 @@ procedure Parser_Fuzz_Main is
    with
      Import        => True,
      Convention    => C,
-     External_Name => "sparquic_parser_fuzz_run";
+     External_Name => "nakedquic_parser_fuzz_run";
 
    Secs : int := 20;
    Dir  : chars_ptr := Null_Ptr;

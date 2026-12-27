@@ -1,4 +1,4 @@
-name: Sparquic Rigorous CI (Proofs, Linux/Windows/macOS, Interop, Fuzzing & vs-Quiche)
+name: NakedQUIC Rigorous CI (Proofs, Linux/Windows/macOS, Interop, Fuzzing & vs-Quiche)
 
 on:
   push:
@@ -30,16 +30,16 @@ jobs:
             shard_name: core-crypto-wire
           - shard_id: 2
             shard_name: tls13-qpack-http3
-            units: "sparquic-ed25519.adb sparquic-ecdsa_p256.adb sparquic-crypto.adb sparquic-initial_packet.adb sparquic-protected_packet.adb sparquic-tls13.adb sparquic-qpack.adb sparquic-http3.adb quic_client_main.adb"
+            units: "nakedquic-ed25519.adb nakedquic-ecdsa_p256.adb nakedquic-crypto.adb nakedquic-initial_packet.adb nakedquic-protected_packet.adb nakedquic-tls13.adb nakedquic-qpack.adb nakedquic-http3.adb quic_client_main.adb"
           - shard_id: 3
             shard_name: stream-recovery-pools
-            units: "sparquic-stream.adb sparquic-recovery.adb sparquic-hs_pool.adb sparquic-server_state.ads sparquic-worker_pool.adb quic_server_main.adb"
+            units: "nakedquic-stream.adb nakedquic-recovery.adb nakedquic-hs_pool.adb nakedquic-server_state.ads nakedquic-worker_pool.adb quic_server_main.adb"
           - shard_id: 4
             shard_name: connection-engine
-            units: "sparquic-connection.adb"
+            units: "nakedquic-connection.adb"
           - shard_id: 5
             shard_name: server-engine
-            units: "sparquic-server_engine.adb"
+            units: "nakedquic-server_engine.adb"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .why3_cache
-          key: why3-${{ runner.os }}-shard${{ matrix.shard_id }}-${{ hashFiles('src/**/*.ads', 'src/**/*.adb', 'sparquic.gpr', 'spark.adc') }}
+          key: why3-${{ runner.os }}-shard${{ matrix.shard_id }}-${{ hashFiles('src/**/*.ads', 'src/**/*.adb', 'nakedquic.gpr', 'spark.adc') }}
           restore-keys: |
             why3-${{ runner.os }}-shard${{ matrix.shard_id }}-
 
@@ -85,12 +85,12 @@ jobs:
             UNITS="$(python3 - <<'PY'
           import pathlib
           other = set((
-            "sparquic-ed25519.adb sparquic-ecdsa_p256.adb sparquic-crypto.adb "
-            "sparquic-initial_packet.adb sparquic-protected_packet.adb sparquic-tls13.adb "
-            "sparquic-qpack.adb sparquic-http3.adb quic_client_main.adb "
-            "sparquic-stream.adb sparquic-recovery.adb sparquic-hs_pool.adb "
-            "sparquic-server_state.ads sparquic-worker_pool.adb quic_server_main.adb "
-            "sparquic-connection.adb sparquic-server_engine.adb"
+            "nakedquic-ed25519.adb nakedquic-ecdsa_p256.adb nakedquic-crypto.adb "
+            "nakedquic-initial_packet.adb nakedquic-protected_packet.adb nakedquic-tls13.adb "
+            "nakedquic-qpack.adb nakedquic-http3.adb quic_client_main.adb "
+            "nakedquic-stream.adb nakedquic-recovery.adb nakedquic-hs_pool.adb "
+            "nakedquic-server_state.ads nakedquic-worker_pool.adb quic_server_main.adb "
+            "nakedquic-connection.adb nakedquic-server_engine.adb"
           ).split())
           all_u = []
           for d in [pathlib.Path("src"), pathlib.Path("src/quic")]:
@@ -229,7 +229,7 @@ jobs:
         if: ${{ matrix.is_windows }}
         shell: msys2 {0}
         run: |
-          gprbuild -p -P sparquic.gpr -XTARGET_OS=windows
+          gprbuild -p -P nakedquic.gpr -XTARGET_OS=windows
           make test TARGET_OS=windows
           make release TARGET_OS=windows
           ./bin/quic_server_main.exe --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
@@ -511,10 +511,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ===========================================================================
-  # 5. Head-to-Head Benchmark Gate — Sparquic vs Cloudflare quiche
+  # 5. Head-to-Head Benchmark Gate — NakedQUIC vs Cloudflare quiche
   # ===========================================================================
   benchmark-vs-quiche:
-    name: Benchmark — Sparquic vs Cloudflare quiche (${{ matrix.os_label }})
+    name: Benchmark — NakedQUIC vs Cloudflare quiche (${{ matrix.os_label }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
@@ -576,7 +576,7 @@ jobs:
           echo "$GNAT_DIR" >> "$GITHUB_PATH"
           echo "$GPR_DIR" >> "$GITHUB_PATH"
 
-      - name: Build Sparquic release & run head-to-head + high-conn RSS benchmark vs Cloudflare quiche
+      - name: Build NakedQUIC release & run head-to-head + high-conn RSS benchmark vs Cloudflare quiche
         run: |
           ulimit -n 16384 2>/dev/null || true
           if [ "$(uname -s)" = "Linux" ]; then
@@ -591,7 +591,7 @@ jobs:
       - name: Upload benchmark telemetry & winner scorecard
         uses: actions/upload-artifact@v4
         with:
-          name: sparquic-vs-quiche-${{ matrix.os_label }}
+          name: nakedquic-vs-quiche-${{ matrix.os_label }}
           path: |
             bench_${{ matrix.os_label }}.json
             bench_${{ matrix.os_label }}.md

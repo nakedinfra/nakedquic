@@ -1,6 +1,6 @@
 with Ada.Text_IO;
-with Sparquic.Types;  use Sparquic.Types;
-with Sparquic.Packet; use Sparquic.Packet;
+with NakedQUIC.Types;  use NakedQUIC.Types;
+with NakedQUIC.Packet; use NakedQUIC.Packet;
 with Test_Runner;     use Test_Runner;
 
 package body Test_Packet is
@@ -34,7 +34,7 @@ package body Test_Packet is
       Pay_Len : Datagram_Length;
       Status  : Status_Code;
    begin
-      Ada.Text_IO.Put_Line ("=== Suite: Sparquic.Packet ===");
+      Ada.Text_IO.Put_Line ("=== Suite: NakedQUIC.Packet ===");
 
       --  1. RFC 768 IPv4 known-answer: even payload ("TEST") => 0xAF5F
       Encode_UDP_Packet (V4_A, V4_B, 5000, 4433, To_Bytes ("TEST"), Pkt, Status);

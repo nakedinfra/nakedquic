@@ -32,7 +32,7 @@ fi
 
 PARSER_SEC="${PARSER_FUZZ_SEC:-20}"
 CFFI_SEC="${CFFI_FUZZ_SEC:-15}"
-WORK_DIR="$(mktemp -d /tmp/sparquic_parser_fuzz.XXXXXX)"
+WORK_DIR="$(mktemp -d /tmp/nakedquic_parser_fuzz.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 EXTRA_C="-fsanitize-coverage=trace-pc"

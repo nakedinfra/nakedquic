@@ -41,8 +41,8 @@ project Fuzz_Parsers is
       "udp_server_main.adb",
       "udp_client_main.adb",
       "spark_self_test.adb",
-      "sparquic-worker_pool.ads",
-      "sparquic-worker_pool.adb");
+      "nakedquic-worker_pool.ads",
+      "nakedquic-worker_pool.adb");
 
    for Object_Dir use "obj_parser";
    for Exec_Dir   use "bin_parser";
