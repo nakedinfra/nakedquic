@@ -144,6 +144,7 @@ package body Sparquic.HTTP3 is
       end if;
       if Cfg.Enable_Connect_Protocol then
          Emit_Setting (H3_Setting_Enable_Connect_Protocol, 1);
+         Emit_Setting (H3_Setting_Enable_WebTransport, 1);
       end if;
 
       --  Stream Type = 0x00 (Control Stream)
@@ -918,6 +919,7 @@ package body Sparquic.HTTP3 is
          Proto_Error        => 0,
          Is_Head            => False,
          Is_Post_Put        => False,
+         Is_WebTransport    => False,
          Has_Content_Length => False,
          Content_Length     => 0,
          Total_Data_Bytes   => 0,
@@ -1044,6 +1046,17 @@ package body Sparquic.HTTP3 is
                           and then Headers.Method (3) = Character'Pos ('T'))
                      then
                         Info.Is_Post_Put := True;
+                     elsif Headers.Method_Len = 7
+                       and then Headers.Method (1) = Character'Pos ('C')
+                       and then Headers.Method (2) = Character'Pos ('O')
+                       and then Headers.Method (3) = Character'Pos ('N')
+                       and then Headers.Method (4) = Character'Pos ('N')
+                       and then Headers.Method (5) = Character'Pos ('E')
+                       and then Headers.Method (6) = Character'Pos ('C')
+                       and then Headers.Method (7) = Character'Pos ('T')
+                       and then Headers.Has_Protocol
+                     then
+                        Info.Is_WebTransport := True;
                      end if;
                   end if;
                   if Headers.Has_Path and then Headers.Path_Len > 0 then
@@ -1195,6 +1208,7 @@ package body Sparquic.HTTP3 is
          Proto_Error        => 0,
          Is_Head            => False,
          Is_Post_Put        => False,
+         Is_WebTransport    => False,
          Has_Content_Length => False,
          Content_Length     => 0,
          Total_Data_Bytes   => 0,
@@ -1214,6 +1228,7 @@ package body Sparquic.HTTP3 is
       Info.Proto_Error        := Fast_Info.Proto_Error;
       Info.Is_Head            := Fast_Info.Is_Head;
       Info.Is_Post_Put        := Fast_Info.Is_Post_Put;
+      Info.Is_WebTransport    := Fast_Info.Is_WebTransport;
       Info.Has_Content_Length := Fast_Info.Has_Content_Length;
       Info.Content_Length     := Fast_Info.Content_Length;
       Info.Total_Data_Bytes   := Fast_Info.Total_Data_Bytes;

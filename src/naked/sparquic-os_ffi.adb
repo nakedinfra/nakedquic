@@ -27,6 +27,7 @@ package body Sparquic.OS_FFI is
    Bound_Port  : Port_Number := 443;
    Is_Bound    : Boolean     := False;
    Tick_Ms     : U64         := 0;
+   Poll_Count  : U64         := 0;
    RNG_State   : Unsigned_64 := 16#9E37_79B9_7F4A_7C15#;
    Last_MAC    : Net.MAC_Address := Net.Broadcast_MAC;
 
@@ -283,8 +284,11 @@ package body Sparquic.OS_FFI is
 
    procedure FFI_Monotonic_Ms (Now_Ms : out U64) is
    begin
-      Tick_Ms := Tick_Ms + 1;
-      Now_Ms  := Tick_Ms;
+      Poll_Count := Poll_Count + 1;
+      if (Poll_Count mod 50_000) = 0 then
+         Tick_Ms := Tick_Ms + 1;
+      end if;
+      Now_Ms := Tick_Ms;
    end FFI_Monotonic_Ms;
 
    procedure FFI_Install_Signals (Reset_Flags : Boolean) is

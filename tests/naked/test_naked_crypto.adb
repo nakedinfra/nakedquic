@@ -44,6 +44,53 @@ begin
    pragma Assert (D256 (1) = 16#BA# and then D256 (2) = 16#78# and then D256 (32) = 16#AD#);
    Put_Line ("[PASS] SHA-256('abc') NIST vector matched (SPARKNaCl)");
 
+   --  FIPS 197 AES-128 ECB vector: 0001..0f / 0011..ff -> 69c4e0d86a7b0430d8cdb78070b4c55a
+   declare
+      FK : constant Byte_Array (1 .. 16) :=
+        (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15);
+      FP : constant Byte_Array (1 .. 16) :=
+        (16#00#,16#11#,16#22#,16#33#,16#44#,16#55#,16#66#,16#77#,
+         16#88#,16#99#,16#AA#,16#BB#,16#CC#,16#DD#,16#EE#,16#FF#);
+      FRK : AES_Round_Keys;
+      FH  : Byte_Array (1 .. 16);
+      FO  : Byte_Array (1 .. 16);
+      Hex : constant String := "0123456789abcdef";
+   begin
+      AES_Expand (FK, FRK, FH);
+      FO := AES_ECB_Block (FRK, 10, FP);
+      Put ("FIPS197 got: ");
+      for I in FO'Range loop
+         Put (Hex (Natural (FO (I) / 16) + 1));
+         Put (Hex (Natural (FO (I) mod 16) + 1));
+      end loop;
+      New_Line;
+      Put_Line ("FIPS197 exp: 69c4e0d86a7b0430d8cdb78070b4c55a");
+   end;
+
+   --  Check multi-block SHA-256 against Python hashlib
+   declare
+      A64 : constant Byte_Array (1 .. 64) := (others => Character'Pos ('a'));
+      A72 : constant Byte_Array (1 .. 72) := (others => Character'Pos ('a'));
+      D64 : constant Byte_Array (1 .. 32) := SHA256_Digest_Bytes (A64);
+      D72 : constant Byte_Array (1 .. 32) := SHA256_Digest_Bytes (A72);
+      Hex : constant String := "0123456789abcdef";
+   begin
+      Put ("SHA64 got: ");
+      for I in D64'Range loop
+         Put (Hex (Natural (D64 (I) / 16) + 1));
+         Put (Hex (Natural (D64 (I) mod 16) + 1));
+      end loop;
+      New_Line;
+      Put_Line ("SHA64 exp: ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+      Put ("SHA72 got: ");
+      for I in D72'Range loop
+         Put (Hex (Natural (D72 (I) / 16) + 1));
+         Put (Hex (Natural (D72 (I) mod 16) + 1));
+      end loop;
+      New_Line;
+      Put_Line ("SHA72 exp: d66304b6180365e47c858f6c84d3da065caf4b3350c9f45277a1af82e3dbb055");
+   end;
+
    AES_Expand (Key16, RK, H);
    AES_GCM_Seal_RK (RK, 10, H, Nonce, AAD, PT, CT, Tag);
    AES_GCM_Open_RK (RK, 10, H, Nonce, AAD, CT, Tag, Dec, St);

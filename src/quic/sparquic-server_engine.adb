@@ -1004,7 +1004,74 @@ is
       end if;
 
       --  2. Client-initiated Bidirectional Request Stream (ID mod 4 = 0)
-      if (Chunk.Stream_ID mod 4) /= 0 or else H_St.Responded or else H_St.Mode >= 2 then
+      if (Chunk.Stream_ID mod 4) /= 0 or else H_St.Responded then
+         return;
+      end if;
+
+      --  2.0 WebTransport bidirectional stream (VarInt 0x41 = [16#40#, 16#41#] + session_id):
+      --  strip the opening header on offset 0 and echo payload bytes directly back.
+      if H_St.Mode = 8
+        or else (H_St.Mode = 0
+                 and then H_St.Frag_Slot = 0
+                 and then Chunk.Stream_Offset = 0
+                 and then Chunk.Data.Length >= 3
+                 and then Chunk.Data.Data (1) = 16#40#
+                 and then Chunk.Data.Data (2) = 16#41#)
+      then
+         declare
+            WT_St      : Status_Code;
+            Echo_Start : Positive := 1;
+         begin
+            if H_St.Mode = 0
+              and then Chunk.Data.Length >= 3
+              and then Chunk.Data.Data (1) = 16#40#
+              and then Chunk.Data.Data (2) = 16#41#
+            then
+               declare
+                  SID_Val  : VarInt_Value;
+                  SID_Cons : Natural;
+                  SID_St   : Status_Code;
+               begin
+                  Decode (Chunk.Data.Data (1 .. Chunk.Data.Length), 3, Chunk.Data.Length,
+                          SID_Val, SID_Cons, SID_St);
+                  pragma Unreferenced (SID_Val);
+                  if SID_St = Ok and then 3 + SID_Cons <= Chunk.Data.Length + 1 then
+                     Echo_Start := 3 + SID_Cons;
+                  else
+                     Echo_Start := 4;
+                  end if;
+               end;
+            end if;
+            if Echo_Start <= Chunk.Data.Length then
+               Queue_App_Stream
+                 (Conn, Pool, Chunk.Stream_ID,
+                  Chunk.Data.Data (Echo_Start .. Chunk.Data.Length), Chunk.Is_Fin, WT_St);
+               if WT_St /= Ok then
+                  M.Send_Errors := Saturating_Add (M.Send_Errors, 1);
+               end if;
+            elsif Chunk.Is_Fin then
+               declare
+                  Empty_B : constant Byte_Array (1 .. 0) := [others => 0];
+               begin
+                  Queue_App_Stream (Conn, Pool, Chunk.Stream_ID, Empty_B, True, WT_St);
+                  if WT_St /= Ok then
+                     M.Send_Errors := Saturating_Add (M.Send_Errors, 1);
+                  end if;
+               end;
+            end if;
+            if Chunk.Is_Fin then
+               H_St.Mode      := 3;
+               H_St.Responded := True;
+            else
+               H_St.Mode := 8;
+            end if;
+            Ensure_Valid_Manager (Conn.Streams);
+            Set_H3_Stream_State (Conn.Streams, Chunk.Stream_ID, H_St);
+         end;
+         return;
+      end if;
+
+      if H_St.Mode >= 2 then
          return;
       end if;
 
@@ -1202,6 +1269,7 @@ is
             end if;
 
             if not Chunk.Is_Fin
+              and then not Req.Is_WebTransport
               and then not Req.Header_Too_Large
               and then not Req.URI_Too_Long
               and then not Req.Bad_Headers
@@ -1270,6 +1338,7 @@ is
             end if;
 
             if not Chunk.Is_Fin
+              and then not Req.Is_WebTransport
               and then not Req.Header_Too_Large
               and then not Req.URI_Too_Long
               and then not Req.Bad_Headers
@@ -1387,6 +1456,37 @@ is
                Free_H3_Frag_Slot (Frag_Pool, H_St.Frag_Slot);
                Send_H3_Small_Response
                  (Conn, Pool, M, Chunk.Stream_ID, 400, "text/plain;charset=utf-8", True, Empty_B);
+               H_St.Responded := True;
+               H_St.Mode      := 3;
+               Ensure_Valid_Manager (Conn.Streams);
+               Set_H3_Stream_State (Conn.Streams, Chunk.Stream_ID, H_St);
+               return;
+            end;
+         end if;
+
+         --  Built-in Route 0: WebTransport Extended CONNECT (:protocol = webtransport)
+         if Req.Is_WebTransport then
+            Free_H3_Frag_Slot (Frag_Pool, H_St.Frag_Slot);
+            declare
+               Hdr_Frame : Byte_Array (1 .. 180) := [others => 0];
+               Hdr_Len   : Natural;
+               St, Q_St  : Status_Code;
+            begin
+               Build_H3_Headers_Frame
+                 (HTTP_Status        => 200,
+                  Content_Type       => "application/octet-stream",
+                  Has_Content_Length => False,
+                  Body_Len           => 0,
+                  Buf                => Hdr_Frame,
+                  Written            => Hdr_Len,
+                  Status             => St);
+               if St = Ok and then Hdr_Len > 0 then
+                  --  Keep the Extended CONNECT stream open (Is_Fin => False)!
+                  Queue_App_Stream (Conn, Pool, Chunk.Stream_ID, Hdr_Frame (1 .. Hdr_Len), False, Q_St);
+                  if Q_St /= Ok then
+                     M.Send_Errors := Saturating_Add (M.Send_Errors, 1);
+                  end if;
+               end if;
                H_St.Responded := True;
                H_St.Mode      := 3;
                Ensure_Valid_Manager (Conn.Streams);

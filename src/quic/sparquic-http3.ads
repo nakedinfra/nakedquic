@@ -29,6 +29,7 @@ package Sparquic.HTTP3 is
    H3_Setting_QPACK_Blocked_Streams    : constant VarInt_Value := 16#07#;
    H3_Setting_Enable_Connect_Protocol  : constant VarInt_Value := 16#08#;
    H3_Setting_H3_Datagram              : constant VarInt_Value := 16#33#;
+   H3_Setting_Enable_WebTransport      : constant VarInt_Value := 16#2B60_3742#;
 
    --  RFC 9114 Section 8.1 HTTP/3 Application Error Codes
    H3_No_Error                : constant U64 := 16#0100#;
@@ -89,7 +90,7 @@ package Sparquic.HTTP3 is
      (QPACK_Max_Table_Capacity => 0,
       Max_Field_Section_Size   => H3_Max_Field_Section_Size,
       QPACK_Blocked_Streams    => 0,
-      Enable_Connect_Protocol  => False,
+      Enable_Connect_Protocol  => True,
       H3_Datagram              => True);
 
    type H3_Frame_Header is record
@@ -281,6 +282,7 @@ package Sparquic.HTTP3 is
       Proto_Error        : U64                   := 0;
       Is_Head            : Boolean               := False;
       Is_Post_Put        : Boolean               := False;
+      Is_WebTransport    : Boolean               := False;
       Has_Content_Length : Boolean               := False;
       Content_Length     : U64                   := 0;
       Total_Data_Bytes   : U64                   := 0;
@@ -316,6 +318,7 @@ package Sparquic.HTTP3 is
       Proto_Error        : U64                   := 0;
       Is_Head            : Boolean               := False;
       Is_Post_Put        : Boolean               := False;
+      Is_WebTransport    : Boolean               := False;
       Has_Content_Length : Boolean               := False;
       Content_Length     : U64                   := 0;
       Total_Data_Bytes   : U64                   := 0;
