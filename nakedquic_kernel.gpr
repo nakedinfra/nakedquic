@@ -1,0 +1,62 @@
+--  Bootable bare-metal x86_64 QEMU kernel for NakedQUIC + NakedWebTransport
+--  Zero OS, zero libc, zero OpenSSL.
+project NakedQUIC_Kernel is
+
+   for Languages use ("Ada", "Asm_Cpp");
+   for Target use "x86_64-elf";
+   for Runtime ("Ada") use Project'Project_Dir & "vendor/nakedcore/runtime";
+
+   for Source_Dirs use
+     ("src/naked",
+      "vendor/nakedcore/src/core",
+      "vendor/nakedcore/src/boot",
+      "vendor/nakedcore/src/arch",
+      "vendor/nakedcore/src/arch/x86_64",
+      "vendor/nakedcore/src/memory",
+      "vendor/nakedcore/src/networking",
+      "vendor/nakedcore/src/networking/arp",
+      "vendor/nakedcore/src/networking/ethernet",
+      "vendor/nakedcore/src/networking/ipv4",
+      "vendor/nakedcore/src/networking/udp",
+      "vendor/nakedcore/src/drivers/pci",
+      "vendor/nakedcore/src/drivers/serial",
+      "vendor/nakedcore/src/drivers/serial/x86_64",
+      "vendor/nakedcore/src/drivers/virtio",
+      "vendor/nakedcore/src/drivers/virtio/x86_64",
+      "vendor/nakedcore/profiles/networked");
+
+   for Excluded_Source_Files use
+     ("sparquic-hw_crypto.adb",
+      "sparquic-os_ffi.adb",
+      "lsc-debug.ads");
+
+   for Object_Dir use "build/kernel/obj";
+   for Exec_Dir   use "build/kernel";
+   for Main       use ("nakedwt_kernel_main.adb");
+
+   package Builder is
+      for Executable ("nakedwt_kernel_main.adb") use "nakedwt_kernel.elf";
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Default_Switches ("Asm_Cpp") use ("-x", "assembler-with-cpp");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-minimal");
+   end Binder;
+
+   package Linker is
+      for Default_Switches ("Ada") use
+        ("-nostdlib",
+         "-no-pie",
+         "-Wl,-u,_start",
+         "-T", Project'Project_Dir & "vendor/nakedcore/linker/x86_64.ld",
+         "-Wl,--gc-sections",
+         "-Wl,--build-id=none");
+      for Trailing_Switches ("Ada") use ("-lgcc");
+   end Linker;
+
+end NakedQUIC_Kernel;
