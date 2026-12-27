@@ -1262,6 +1262,8 @@ package body Sparquic.QPACK is
                return;
             end if;
             Res.Has_Protocol := True;
+            Res.Is_WebTransport_Protocol :=
+              Bytes_Equal_Str (Val, V_Len, "webtransport");
          elsif Bytes_Equal_Str (Name, N_Len, ":status") then
             if Res.Has_Status
               or else V_Len /= 3
@@ -1679,6 +1681,8 @@ package body Sparquic.QPACK is
                return;
             end if;
             Res.Has_Protocol := True;
+            Res.Is_WebTransport_Protocol :=
+              Bytes_Equal_Str (Val, V_Len, "webtransport");
          elsif Bytes_Equal_Str (Name, N_Len, ":status") then
             Res.Has_Status     := True;
             Res.Semantic_Error := True;

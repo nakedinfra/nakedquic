@@ -119,5 +119,20 @@ begin
    pragma Assert (not MLKEM768_Available);
    Put_Line ("[PASS] ML-KEM-768 honestly reports unavailable (no fake stub)");
 
+   --  0-RTT strike register: accept fresh tag, reject replay, reject expired
+   declare
+      Tag1 : constant Byte_Array (1 .. 16) := (1 .. 16 => 16#A5#);
+      Tag2 : constant Byte_Array (1 .. 16) := (1 .. 16 => 16#B6#);
+      Acc  : Boolean;
+   begin
+      Check_And_Record_0RTT_Tag (Tag1, 1000, 1050, 10_000, Acc);
+      pragma Assert (Acc);
+      Check_And_Record_0RTT_Tag (Tag1, 1000, 1060, 10_000, Acc);
+      pragma Assert (not Acc);
+      Check_And_Record_0RTT_Tag (Tag2, 100, 50_000, 10_000, Acc);
+      pragma Assert (not Acc);
+      Put_Line ("[PASS] 0-RTT strike register accepts fresh, rejects replay/expired");
+   end;
+
    Put_Line ("ALL PURE-SPARK NAKEDQUIC CRYPTO TESTS PASSED");
 end Test_Naked_Crypto;

@@ -8,6 +8,7 @@
 pragma SPARK_Mode (Off);
 
 with Interfaces;            use Interfaces;
+with System.Machine_Code;    use System.Machine_Code;
 with NakedCore;
 with NakedCore.Networking;
 with NakedCore.Networking.UDP;
@@ -28,8 +29,37 @@ package body Sparquic.OS_FFI is
    Is_Bound    : Boolean     := False;
    Tick_Ms     : U64         := 0;
    Poll_Count  : U64         := 0;
-   RNG_State   : Unsigned_64 := 16#9E37_79B9_7F4A_7C15#;
    Last_MAC    : Net.MAC_Address := Net.Broadcast_MAC;
+
+   function CPU_Has_RDRAND return Boolean is
+      ECX : Unsigned_32 := 0;
+   begin
+      Asm ("mov $1, %%eax; cpuid",
+           Outputs  => Unsigned_32'Asm_Output ("=c", ECX),
+           Clobber  => "eax, ebx, edx, cc",
+           Volatile => True);
+      return (ECX and 16#4000_0000#) /= 0;
+   end CPU_Has_RDRAND;
+
+   procedure RDRAND_U64 (Val : out Unsigned_64; Ok_Flag : out Boolean) is
+      Res : Unsigned_64 := 0;
+      CF  : Unsigned_8  := 0;
+   begin
+      for Attempt in 1 .. 10 loop
+         Asm ("rdrand %0; setc %1",
+              Outputs  => (Unsigned_64'Asm_Output ("=r", Res),
+                           Unsigned_8'Asm_Output  ("=qm", CF)),
+              Clobber  => "cc",
+              Volatile => True);
+         if CF /= 0 then
+            Val     := Res;
+            Ok_Flag := True;
+            return;
+         end if;
+      end loop;
+      Val     := 0;
+      Ok_Flag := False;
+   end RDRAND_U64;
 
    procedure FFI_Bind
      (Is_V6      : Boolean;
@@ -266,18 +296,33 @@ package body Sparquic.OS_FFI is
       Is_Bound := False;
    end FFI_Close;
 
-   --  Deterministic xorshift64* placeholder for bare-metal TCG demo builds
-   --  (replace with hardware RDRAND / RNDR before any production use!).
+   --  Hardware CSPRNG via x86_64 RDRAND (Intel/AMD/QEMU -cpu max).
+   --  Fail-closed: returns IO_Error if RDRAND is absent or fails all retries.
    procedure FFI_Random_Bytes
      (Buf    : out Byte_Array;
       Status : out Status_Code)
    is
+      Pos  : Natural := Buf'First;
+      Word : Unsigned_64;
+      Good : Boolean;
    begin
-      for I in Buf'Range loop
-         RNG_State := RNG_State xor Shift_Left (RNG_State, 13);
-         RNG_State := RNG_State xor Shift_Right (RNG_State, 7);
-         RNG_State := RNG_State xor Shift_Left (RNG_State, 17);
-         Buf (I)   := Byte (RNG_State and 16#FF#);
+      if not CPU_Has_RDRAND then
+         Buf    := (others => 0);
+         Status := IO_Error;
+         return;
+      end if;
+      while Pos <= Buf'Last loop
+         RDRAND_U64 (Word, Good);
+         if not Good then
+            Buf    := (others => 0);
+            Status := IO_Error;
+            return;
+         end if;
+         for K in 0 .. 7 loop
+            exit when Pos > Buf'Last;
+            Buf (Pos) := Byte (Shift_Right (Word, K * 8) and 16#FF#);
+            Pos       := Pos + 1;
+         end loop;
       end loop;
       Status := Ok;
    end FFI_Random_Bytes;

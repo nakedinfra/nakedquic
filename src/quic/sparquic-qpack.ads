@@ -69,7 +69,8 @@ package Sparquic.QPACK is
       Priority_Len  : Header_Name_Len := 0;
       Has_Status         : Boolean         := False;
       Status_Code        : U16             := 0;
-      Has_Protocol       : Boolean         := False;
+      Has_Protocol             : Boolean         := False;
+      Is_WebTransport_Protocol : Boolean         := False;
       Has_Content_Length : Boolean         := False;
       Content_Length     : U64             := 0;
       Saw_Regular        : Boolean         := False;
@@ -99,7 +100,8 @@ package Sparquic.QPACK is
       Priority_Len       => 0,
       Has_Status         => False,
       Status_Code        => 0,
-      Has_Protocol       => False,
+      Has_Protocol             => False,
+      Is_WebTransport_Protocol => False,
       Has_Content_Length => False,
       Content_Length     => 0,
       Saw_Regular        => False,
@@ -240,7 +242,8 @@ package Sparquic.QPACK is
       Priority       : Header_Name_Buf := [others => 0];
       Priority_Len   : Header_Name_Len := 0;
       Has_Status         : Boolean         := False;
-      Has_Protocol       : Boolean         := False;
+      Has_Protocol             : Boolean         := False;
+      Is_WebTransport_Protocol : Boolean         := False;
       Has_Content_Length : Boolean         := False;
       Content_Length     : U64             := 0;
       Saw_Regular        : Boolean         := False;

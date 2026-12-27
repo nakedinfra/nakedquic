@@ -1055,6 +1055,7 @@ package body Sparquic.HTTP3 is
                        and then Headers.Method (6) = Character'Pos ('C')
                        and then Headers.Method (7) = Character'Pos ('T')
                        and then Headers.Has_Protocol
+                       and then Headers.Is_WebTransport_Protocol
                      then
                         Info.Is_WebTransport := True;
                      end if;

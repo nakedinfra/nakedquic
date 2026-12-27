@@ -12,6 +12,8 @@ with System;
 with NakedCore.Boot;
 with NakedCore.Drivers.Serial;
 with Sparquic.Types;         use Sparquic.Types;
+with Sparquic.Header;        use Sparquic.Header;
+with Sparquic.Crypto;        use Sparquic.Crypto;
 with Sparquic.OS_FFI;        use Sparquic.OS_FFI;
 with Sparquic.Server_Engine; use Sparquic.Server_Engine;
 with NakedWT_Kernel_State;   use NakedWT_Kernel_State;
@@ -21,6 +23,35 @@ procedure NakedWT_Kernel_Main is
 
    procedure Call_On_Big_Stack (Fn : System.Address)
      with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
+
+   procedure Boot_Self_Test_RFC9001 is
+      DCID : Connection_ID := Empty_CID;
+      CK   : QUIC_Keys;
+      SK   : QUIC_Keys;
+      Exp_Key : constant Byte_Array (1 .. 16) :=
+        (16#1F#, 16#36#, 16#96#, 16#13#, 16#DD#, 16#76#, 16#D5#, 16#46#,
+         16#77#, 16#30#, 16#EF#, 16#CB#, 16#E3#, 16#B1#, 16#A2#, 16#2D#);
+      Exp_IV : constant Byte_Array (1 .. 12) :=
+        (16#FA#, 16#04#, 16#4B#, 16#2F#, 16#42#, 16#A3#,
+         16#FD#, 16#3B#, 16#46#, 16#FB#, 16#25#, 16#5C#);
+      Exp_HP : constant Byte_Array (1 .. 16) :=
+        (16#9F#, 16#50#, 16#44#, 16#9E#, 16#04#, 16#A0#, 16#E8#, 16#10#,
+         16#28#, 16#3A#, 16#1E#, 16#99#, 16#33#, 16#AD#, 16#ED#, 16#D2#);
+      RNG_Test : Byte_Array (1 .. 16);
+      RNG_St   : Status_Code;
+   begin
+      DCID.Length := 8;
+      DCID.Data (1 .. 8) := (16#83#, 16#94#, 16#C8#, 16#F0#, 16#3E#, 16#51#, 16#57#, 16#08#);
+      Derive_Initial_Keys_Version (1, DCID, CK, SK);
+      if CK.Key /= Exp_Key or else CK.IV /= Exp_IV or else CK.HP /= Exp_HP then
+         NakedCore.Boot.Panic ("RFC 9001 A.1 crypto self-test FAILED (check compiler opt)");
+      end if;
+      FFI_Random_Bytes (RNG_Test, RNG_St);
+      if RNG_St /= Ok then
+         NakedCore.Boot.Panic ("Hardware RDRAND CSPRNG unavailable (fail-closed)");
+      end if;
+      Ser.Put_Line ("[NakedQUIC] Self-test PASS: RFC9001 A.1 + hardware RDRAND OK");
+   end Boot_Self_Test_RFC9001;
 
    Addr16 : constant Addr16_Bytes := (10, 0, 2, 15, others => 0);
    St     : Status_Code;
@@ -38,6 +69,7 @@ procedure NakedWT_Kernel_Main is
 begin
    NakedCore.Boot.Initialize (Emit_Banner => True);
    Ser.Put_Line ("[NakedQUIC] Booting pure-SPARK QUIC v1/v2 + TLS 1.3 + HTTP/3...");
+   Boot_Self_Test_RFC9001;
 
    FFI_Bind (Is_V6 => False, Addr16 => Addr16, Port => 443,
              Reuse_Port => False, Status => St);

@@ -192,28 +192,71 @@ package body Sparquic.HW_Crypto is
       H_Out := AES_ECB_Block (RK_Out, NR, Zero);
    end AES_Expand;
 
-   procedure GF128_Mul (X : in out Block16; H : Block16) is
-      Z : Block16 := (others => 0);
-      V : Block16 := H;
-      Bit : Boolean;
-      LSB : Boolean;
+   procedure GF128_Shift_Right_1 (V : in out Block16) is
+      LSB : constant Boolean := (V (16) and 1) /= 0;
    begin
-      for I in 0 .. 127 loop
-         Bit := (X (I / 8 + 1) and Byte (Shift_Left (Unsigned_8'(1), 7 - (I mod 8)))) /= 0;
-         if Bit then
-            for J in 1 .. 16 loop
-               Z (J) := Z (J) xor V (J);
+      for J in reverse 2 .. 16 loop
+         V (J) := Byte (Shift_Right (Unsigned_8 (V (J)), 1)
+                        or Shift_Left (Unsigned_8 (V (J - 1) and 1), 7));
+      end loop;
+      V (1) := Byte (Shift_Right (Unsigned_8 (V (1)), 1));
+      if LSB then
+         V (1) := V (1) xor 16#E1#;
+      end if;
+   end GF128_Shift_Right_1;
+
+   --  4-bit Shoup table GHASH multiply (32 nibble steps instead of 128 bit steps)
+   procedure GF128_Mul (X : in out Block16; H : Block16) is
+      type Table16 is array (0 .. 15) of Block16;
+      M   : Table16 := (others => (others => 0));
+      Z   : Block16 := (others => 0);
+      Red : constant array (0 .. 15) of Unsigned_16 :=
+        (16#0000#, 16#1C20#, 16#3840#, 16#2460#,
+         16#7080#, 16#6CA0#, 16#48C0#, 16#54E0#,
+         16#E100#, 16#FD20#, 16#D940#, 16#C560#,
+         16#9180#, 16#8DA0#, 16#A9C0#, 16#B5E0#);
+      Nib : Natural;
+      Rem_B : Natural;
+   begin
+      M (8) := H;
+      for I in reverse 0 .. 2 loop
+         declare
+            Idx : constant Natural := 2 ** I;
+            V   : Block16 := M (Idx * 2);
+         begin
+            GF128_Shift_Right_1 (V);
+            M (Idx) := V;
+         end;
+      end loop;
+      for I in 1 .. 15 loop
+         if I /= 1 and then I /= 2 and then I /= 4 and then I /= 8 then
+            declare
+               Hi : constant Natural := (if I >= 8 then 8 elsif I >= 4 then 4 else 2);
+               Lo : constant Natural := I - Hi;
+            begin
+               for J in 1 .. 16 loop
+                  M (I) (J) := M (Hi) (J) xor M (Lo) (J);
+               end loop;
+            end;
+         end if;
+      end loop;
+
+      for I in reverse 1 .. 16 loop
+         for Half in 0 .. 1 loop
+            Nib := Natural (if Half = 0 then (X (I) and 16#0F#)
+                            else Byte (Shift_Right (Unsigned_8 (X (I)), 4)));
+            Rem_B := Natural (Z (16) and 16#0F#);
+            for J in reverse 2 .. 16 loop
+               Z (J) := Byte (Shift_Right (Unsigned_8 (Z (J)), 4)
+                              or Shift_Left (Unsigned_8 (Z (J - 1) and 16#0F#), 4));
             end loop;
-         end if;
-         LSB := (V (16) and 1) /= 0;
-         for J in reverse 2 .. 16 loop
-            V (J) := Byte (Shift_Right (Unsigned_8 (V (J)), 1)
-                           or Shift_Left (Unsigned_8 (V (J - 1) and 1), 7));
+            Z (1) := Byte (Shift_Right (Unsigned_8 (Z (1)), 4));
+            Z (1) := Z (1) xor Byte (Shift_Right (Red (Rem_B), 8));
+            Z (2) := Z (2) xor Byte (Red (Rem_B) and 16#FF#);
+            for J in 1 .. 16 loop
+               Z (J) := Z (J) xor M (Nib) (J);
+            end loop;
          end loop;
-         V (1) := Byte (Shift_Right (Unsigned_8 (V (1)), 1));
-         if LSB then
-            V (1) := V (1) xor 16#E1#;
-         end if;
       end loop;
       X := Z;
    end GF128_Mul;
@@ -702,19 +745,67 @@ package body Sparquic.HW_Crypto is
    end Validate_Server_Cert_And_Key;
 
    --  ======================================================================
-   --  Pure-Ada 0-RTT anti-replay & shard metrics (zero C mutex/FFI)
+   --  Pure-Ada 0-RTT anti-replay strike register (256 bounded slots)
    --  ======================================================================
+   type Replay_Slot is record
+      Used      : Boolean := False;
+      Tag       : Block16 := (others => 0);
+      Issued_Ms : U64     := 0;
+   end record;
+
+   Max_Replay_Slots : constant := 256;
+   Replay_Table     : array (1 .. Max_Replay_Slots) of Replay_Slot := (others => (others => <>));
+
    procedure Check_And_Record_0RTT_Tag
      (Tag16 : Byte_Array; Issued_Ms : U64; Now_Ms : U64;
       Window_Ms : U64; Accepted : out Boolean)
    is
-      pragma Unreferenced (Tag16);
+      Free_Idx : Natural := 0;
+      Same     : Boolean;
    begin
-      if Window_Ms = 0 or else Issued_Ms > Now_Ms or else Now_Ms - Issued_Ms > Window_Ms then
-         Accepted := False;
-      else
-         Accepted := False; -- fail-closed until full bare-metal strike register
+      Accepted := False;
+      if Tag16'Length /= 16
+        or else Window_Ms = 0
+        or else Issued_Ms > Now_Ms
+        or else Now_Ms - Issued_Ms > Window_Ms
+      then
+         return;
       end if;
+
+      --  Expire stale entries and reject any matching active tag
+      for I in 1 .. Max_Replay_Slots loop
+         if Replay_Table (I).Used
+           and then (Replay_Table (I).Issued_Ms > Now_Ms
+                     or else Now_Ms - Replay_Table (I).Issued_Ms > Window_Ms)
+         then
+            Replay_Table (I).Used := False;
+         end if;
+         if Replay_Table (I).Used then
+            Same := True;
+            for J in 1 .. 16 loop
+               if Replay_Table (I).Tag (J) /= Tag16 (Tag16'First + J - 1) then
+                  Same := False;
+               end if;
+            end loop;
+            if Same then
+               return; --  replay detected
+            end if;
+         elsif Free_Idx = 0 then
+            Free_Idx := I;
+         end if;
+      end loop;
+
+      --  Fail-closed if all 256 slots hold unexpired tags
+      if Free_Idx = 0 then
+         return;
+      end if;
+
+      Replay_Table (Free_Idx).Used      := True;
+      Replay_Table (Free_Idx).Issued_Ms := Issued_Ms;
+      for J in 1 .. 16 loop
+         Replay_Table (Free_Idx).Tag (J) := Tag16 (Tag16'First + J - 1);
+      end loop;
+      Accepted := True;
    end Check_And_Record_0RTT_Tag;
 
    function Classify_RNG_Result (Bytes_Read : Integer; Err_Code : Integer) return Integer is
