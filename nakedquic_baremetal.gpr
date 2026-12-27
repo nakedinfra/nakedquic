@@ -20,6 +20,8 @@ project NakedQUIC_BareMetal is
       "src",
       "src/quic",
       "third_party/sparknacl/src",
+      "third_party/sparklib",
+      "third_party/libsparkcrypto/src/shared/generic",
       "vendor/nakedcore/src/core",
       "vendor/nakedcore/src/memory",
       "vendor/nakedcore/src/networking",
