@@ -237,6 +237,12 @@ begin
                end if;
             end;
          end if;
+      else
+         --  Reduce die temperature & power draw while idle (was 98C tight-spin)
+         for P in 1 .. 16 loop
+            pragma Unreferenced (P);
+            Asm ("pause", Volatile => True);
+         end loop;
       end if;
 
       if Now_Ms >= Last_Tick_Ms + 50 then
