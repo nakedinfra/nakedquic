@@ -11,6 +11,7 @@
 with System;
 with NakedCore.Boot;
 with NakedCore.Drivers.Serial;
+with NakedCore.Arch.X86_64.Platform;
 with NakedQUIC.Types;         use NakedQUIC.Types;
 with NakedQUIC.Header;        use NakedQUIC.Header;
 with NakedQUIC.Crypto;        use NakedQUIC.Crypto;
@@ -66,9 +67,13 @@ procedure NakedWT_Kernel_Main is
    P_Len  : Datagram_Length;
    P_ECN  : Raw_ECN_Bits;
    Got    : Boolean;
-   Now_Ms : U64 := 0;
-   Peer   : Endpoint;
-   Wire   : Datagram;
+   Now_Ms       : U64 := 0;
+   Last_Tick_Ms : U64 := 0;
+   Last_Stat_Ms : U64 := 0;
+   Last_HS_Ok   : U64 := 0;
+   RX_Events    : U64 := 0;
+   Peer         : Endpoint;
+   Wire         : Datagram;
 begin
    NakedCore.Boot.Initialize (Emit_Banner => True);
    Ser.Put_Line ("[NakedQUIC] Booting pure-SPARK QUIC v1/v2 + TLS 1.3 + HTTP/3...");
@@ -84,13 +89,16 @@ begin
    Ser.Put_Line ("[NakedQUIC] Testing 2MiB stack trampoline...");
    Call_On_Big_Stack (Do_Ping'Address);
    Ser.Put_Line ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label & " udp=443 alpn=h3 tls13=SPARKNaCl");
+   Ser.Put_String ("[NakedQUIC] TSC Hz=");
+   Ser.Put_U64 (NakedCore.Arch.X86_64.Platform.TSC_Frequency_Hz);
+   Ser.New_Line;
 
    loop
       FFI_Monotonic_Ms (Now_Ms);
       FFI_Recv_ECN (Is_V6, P_Addr, P_Port, P_Data, P_Len, P_ECN, Got, St);
 
       if Got and then P_Len > 0 then
-         Ser.Put_Line ("[NakedQUIC] RX datagram -> Handle_Datagram");
+         RX_Events := RX_Events + 1;
          Peer :=
            (Addr => (Family => IPv4,
                      V4     => (P_Addr (1), P_Addr (2), P_Addr (3), P_Addr (4))),
@@ -102,16 +110,32 @@ begin
          Cur_Wire   := Wire;
          Cur_Now_Ms := Now_Ms;
          Call_On_Big_Stack (Do_Handle_Packet'Address);
-         if Shard.Metrics.Packets_Tx > 0 then
-            Ser.Put_Line ("[NakedQUIC] TX encrypted QUIC response!");
-         end if;
-         if Shard.Metrics.Handshakes_Ok > 0 then
-            Ser.Put_Line ("[NakedQUIC] HANDSHAKE_OK (TLS 1.3 + QUIC v1 + H3)!");
+         if Shard.Metrics.Handshakes_Ok > Last_HS_Ok then
+            Last_HS_Ok := Shard.Metrics.Handshakes_Ok;
+            Ser.Put_String ("[NakedQUIC] HANDSHAKE_OK #");
+            Ser.Put_U64 (NakedCore.Word_64 (Last_HS_Ok));
+            Ser.Put_String (" t_ms=");
+            Ser.Put_U64 (NakedCore.Word_64 (Now_Ms));
+            Ser.New_Line;
          end if;
       end if;
 
-      if (Now_Ms mod 64) = 0 then
+      if Now_Ms >= Last_Tick_Ms + 50 then
+         Last_Tick_Ms := Now_Ms;
          Tick_Connections (Shard, Conns, Now_Ms, Cfg.App_Cfg);
+      end if;
+
+      if Now_Ms >= Last_Stat_Ms + 5_000 then
+         Last_Stat_Ms := Now_Ms;
+         Ser.Put_String ("[TELEM] up_ms=");
+         Ser.Put_U64 (NakedCore.Word_64 (Now_Ms));
+         Ser.Put_String (" rx=");
+         Ser.Put_U64 (NakedCore.Word_64 (RX_Events));
+         Ser.Put_String (" tx=");
+         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Packets_Tx));
+         Ser.Put_String (" hs=");
+         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Handshakes_Ok));
+         Ser.New_Line;
       end if;
    end loop;
 end NakedWT_Kernel_Main;

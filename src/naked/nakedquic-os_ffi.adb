@@ -12,6 +12,7 @@ with System.Machine_Code;    use System.Machine_Code;
 with NakedCore;
 with NakedCore.Networking;
 with NakedCore.Networking.UDP;
+with NakedCore.Arch.X86_64.Platform;
 with NakedQUIC_NIC_Adapter;
 with NakedQUIC_Virtio;
 with NakedQUIC_E1000;
@@ -29,9 +30,10 @@ package body NakedQUIC.OS_FFI is
    Use_E1000   : Boolean     := False;
    Bound_Port  : Port_Number := 443;
    Is_Bound    : Boolean     := False;
-   Tick_Ms     : U64         := 0;
-   Poll_Count  : U64         := 0;
    Last_MAC    : Net.MAC_Address := Net.Broadcast_MAC;
+
+   function HW_Monotonic_Ms return U64 is
+      (U64 (NakedCore.Arch.X86_64.Platform.Clock_Microseconds / 1_000));
 
    function CPU_Has_RDRAND return Boolean is
       ECX : Unsigned_32 := 0;
@@ -240,12 +242,11 @@ package body NakedQUIC.OS_FFI is
          return;
       end if;
 
-      Tick_Ms := Tick_Ms + 1;
       if Use_E1000 then
          NakedQUIC_E1000.Poll_RX
            (St        => NIC_St,
             Port      => NakedCore.Networking.Port_Number (Bound_Port),
-            Now_Ms    => Unsigned_64 (Tick_Ms),
+            Now_Ms    => Unsigned_64 (HW_Monotonic_Ms),
             RX_Frame  => RX_Frame,
             QUIC_View => Q_View,
             QUIC_MAC  => Q_MAC,
@@ -255,7 +256,7 @@ package body NakedQUIC.OS_FFI is
          NakedQUIC_Virtio.Poll_RX
            (St        => NIC_St,
             Port      => NakedCore.Networking.Port_Number (Bound_Port),
-            Now_Ms    => Unsigned_64 (Tick_Ms),
+            Now_Ms    => Unsigned_64 (HW_Monotonic_Ms),
             RX_Frame  => RX_Frame,
             QUIC_View => Q_View,
             QUIC_MAC  => Q_MAC,
@@ -366,11 +367,7 @@ package body NakedQUIC.OS_FFI is
 
    procedure FFI_Monotonic_Ms (Now_Ms : out U64) is
    begin
-      Poll_Count := Poll_Count + 1;
-      if (Poll_Count mod 50_000) = 0 then
-         Tick_Ms := Tick_Ms + 1;
-      end if;
-      Now_Ms := Tick_Ms;
+      Now_Ms := HW_Monotonic_Ms;
    end FFI_Monotonic_Ms;
 
    procedure FFI_Install_Signals (Reset_Flags : Boolean) is
