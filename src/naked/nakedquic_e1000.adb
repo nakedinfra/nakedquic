@@ -89,6 +89,9 @@ package body NakedQUIC_E1000 is
    Max_Eth_Frame_Size : constant Positive := Max_Frame_Bytes;
    subtype Desc_Index is Natural range 0 .. Num_Desc - 1;
    type Packet_Buf is array (1 .. 2048) of Byte;
+   TX_Full_Drops : Unsigned_64 := 0;
+   PCI_VID_Saved : Unsigned_16 := 0;
+   PCI_DID_Saved : Unsigned_16 := 0;
 
    type E1000_RX_Desc is record
       Buffer_Addr : Unsigned_64 := 0;
@@ -707,6 +710,7 @@ package body NakedQUIC_E1000 is
 
       Memory_Fence;
       if (TX_Ring (TX_Cur).Status and DESC_STAT_DD) = 0 then
+         TX_Full_Drops := TX_Full_Drops + 1;
          return;
       end if;
 
@@ -881,7 +885,11 @@ package body NakedQUIC_E1000 is
       GPRC := Read_Reg (REG_GPRC);
       MPC  := Read_Reg (REG_MPC);
       TPT  := Read_Reg (REG_TPT);
-      App_S (Buf, Last, "[NIC  ] LU=");     App_U (Buf, Last, Unsigned_64 (LU));
+      App_S (Buf, Last, "[NIC  ] id=");
+      App_U (Buf, Last, Unsigned_64 (PCI_VID_Saved));
+      App_S (Buf, Last, ":");
+      App_U (Buf, Last, Unsigned_64 (PCI_DID_Saved));
+      App_S (Buf, Last, " LU=");          App_U (Buf, Last, Unsigned_64 (LU));
       App_S (Buf, Last, " RDH=");           App_U (Buf, Last, Unsigned_64 (RDH));
       App_S (Buf, Last, " RDT=");           App_U (Buf, Last, Unsigned_64 (RDT));
       App_S (Buf, Last, " TDH=");           App_U (Buf, Last, Unsigned_64 (TDH));
@@ -891,6 +899,7 @@ package body NakedQUIC_E1000 is
       App_S (Buf, Last, " MPC=");           App_U (Buf, Last, Unsigned_64 (MPC));
       App_S (Buf, Last, " RX=");            App_U (Buf, Last, RX_Count);
       App_S (Buf, Last, " TX=");            App_U (Buf, Last, TX_Count);
+      App_S (Buf, Last, " TXD=");           App_U (Buf, Last, TX_Full_Drops);
    end Format_NIC_Telemetry;
 
    procedure E1000_Print_Telemetry is
@@ -964,6 +973,8 @@ package body NakedQUIC_E1000 is
             Ser.Put_Line ("[NakedWT] Intel e1000/I219-LM detected; enabling D0 + DMA...");
             Force_PCI_Power_D0 (Devs (I));
             PCI.Enable_Bus_Master_And_Space (Devs (I));
+            PCI_VID_Saved := Devs (I).Vendor_ID;
+            PCI_DID_Saved := Devs (I).Device_ID;
             Init_Intel_E1000
               (MMIO_Base => Devs (I).MMIO_BAR,
                MAC_Out   => MAC,

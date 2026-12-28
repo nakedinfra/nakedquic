@@ -152,11 +152,16 @@ procedure NakedWT_Kernel_Main is
    Busy_Ck      : NakedCore.Word_64 := 0;
    T0_Ck, T1_Ck : NakedCore.Word_64 := 0;
    Total_Ck     : NakedCore.Word_64 := 0;
-   CPU_Pct      : Unsigned_64 := 0;
-   Temp_C       : Unsigned_64 := 0;
-   Temp_OK      : Boolean := False;
-   Peer         : Endpoint;
-   Wire         : Datagram;
+   CPU_Pct       : Unsigned_64 := 0;
+   Temp_C        : Unsigned_64 := 0;
+   Temp_OK       : Boolean := False;
+   Caps          : Plat.Platform_Capabilities;
+   TSC_Per_Us    : NakedCore.Word_64 := 1_000;
+   Win_Pkt_Cnt   : NakedCore.Word_64 := 0;
+   Win_Pkt_MaxUs : NakedCore.Word_64 := 0;
+   Win_Pkt_SumUs : NakedCore.Word_64 := 0;
+   Peer          : Endpoint;
+   Wire          : Datagram;
 begin
    NakedCore.Boot.Initialize (Emit_Banner => True);
    Ser.Put_Line ("[NakedQUIC] Booting pure-SPARK QUIC v1/v2 + TLS 1.3 + HTTP/3...");
@@ -195,6 +200,10 @@ begin
       Ser.Put_Line ("n/a");
    end if;
 
+   Caps := Plat.Get_Capabilities;
+   if Caps.TSC_Hz >= 1_000_000 then
+      TSC_Per_Us := Caps.TSC_Hz / 1_000_000;
+   end if;
    Win_Start_Ck := Plat.Clock_Ticks;
 
    loop
@@ -216,7 +225,17 @@ begin
          Call_On_Big_Stack (Do_Handle_Packet'Address);
          T1_Ck := Plat.Clock_Ticks;
          if T1_Ck >= T0_Ck then
-            Busy_Ck := Busy_Ck + (T1_Ck - T0_Ck);
+            declare
+               Delta_Ck : constant NakedCore.Word_64 := T1_Ck - T0_Ck;
+               Delta_Us : constant NakedCore.Word_64 := Delta_Ck / TSC_Per_Us;
+            begin
+               Busy_Ck       := Busy_Ck + Delta_Ck;
+               Win_Pkt_Cnt   := Win_Pkt_Cnt + 1;
+               Win_Pkt_SumUs := Win_Pkt_SumUs + Delta_Us;
+               if Delta_Us > Win_Pkt_MaxUs then
+                  Win_Pkt_MaxUs := Delta_Us;
+               end if;
+            end;
          end if;
       end if;
 
@@ -226,7 +245,17 @@ begin
          Tick_Connections (Shard, Conns, Now_Ms, Cfg.App_Cfg);
          T1_Ck := Plat.Clock_Ticks;
          if T1_Ck >= T0_Ck then
-            Busy_Ck := Busy_Ck + (T1_Ck - T0_Ck);
+            declare
+               Delta_Ck : constant NakedCore.Word_64 := T1_Ck - T0_Ck;
+               Delta_Us : constant NakedCore.Word_64 := Delta_Ck / TSC_Per_Us;
+            begin
+               Busy_Ck       := Busy_Ck + Delta_Ck;
+               Win_Pkt_Cnt   := Win_Pkt_Cnt + 1;
+               Win_Pkt_SumUs := Win_Pkt_SumUs + Delta_Us;
+               if Delta_Us > Win_Pkt_MaxUs then
+                  Win_Pkt_MaxUs := Delta_Us;
+               end if;
+            end;
          end if;
       end if;
 
@@ -250,12 +279,20 @@ begin
          declare
             T_Line : String (1 .. 160) := (others => ' ');
             T_Len  : Natural := 0;
+            C_Line : String (1 .. 160) := (others => ' ');
+            C_Len  : Natural := 0;
+            M_Line : String (1 .. 160) := (others => ' ');
+            M_Len  : Natural := 0;
             N_Line : String (1 .. 160) := (others => ' ');
             N_Len  : Natural := 0;
+            All_Ln : String (1 .. 512) := (others => ' ');
+            All_L  : Natural := 0;
+            Avg_Us : constant Unsigned_64 :=
+              (if Win_Pkt_Cnt > 0 then Unsigned_64 (Win_Pkt_SumUs / Win_Pkt_Cnt) else 0);
          begin
-            App_S (T_Line, T_Len, "[TELEM] up_s=");
+            App_S (T_Line, T_Len, "[TELEM] up=");
             App_U (T_Line, T_Len, Unsigned_64 (Now_Ms / 1_000));
-            App_S (T_Line, T_Len, " cpu=");
+            App_S (T_Line, T_Len, "s c0=");
             App_U (T_Line, T_Len, CPU_Pct);
             App_S (T_Line, T_Len, "% temp=");
             if Temp_OK then
@@ -275,17 +312,57 @@ begin
             App_S (T_Line, T_Len, " err=");
             App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Send_Errors));
 
-            --  Publish latest telemetry to UDP :9443 responder
-            NakedQUIC_E1000.Set_Telemetry_Summary (T_Line (1 .. T_Len));
+            App_S (C_Line, C_Len, "[CORES] det=");
+            App_U (C_Line, C_Len, Unsigned_64 (Caps.Detected_Cores));
+            App_S (C_Line, C_Len, " on=");
+            App_U (C_Line, C_Len, Unsigned_64 (Caps.Online_Cores));
+            App_S (C_Line, C_Len, " numa=");
+            App_U (C_Line, C_Len, Unsigned_64 (Caps.NUMA_Nodes));
+            App_S (C_Line, C_Len, " c0=");
+            App_U (C_Line, C_Len, CPU_Pct);
+            App_S (C_Line, C_Len, "% c1..N=idle tsc_mhz=");
+            App_U (C_Line, C_Len, Unsigned_64 (Caps.TSC_Hz / 1_000_000));
+            App_S (C_Line, C_Len, " tjmax=");
+            App_U (C_Line, C_Len, Tj_Max_C);
+            App_S (C_Line, C_Len, "C");
+
+            App_S (M_Line, M_Len, "[DEBUG] ram_mb=");
+            App_U (M_Line, M_Len, Unsigned_64 (Caps.Usable_RAM_Bytes / (1024 * 1024)));
+            App_S (M_Line, M_Len, " pkt_avg_us=");
+            App_U (M_Line, M_Len, Avg_Us);
+            App_S (M_Line, M_Len, " pkt_max_us=");
+            App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_MaxUs));
+            App_S (M_Line, M_Len, " pps=");
+            App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_Cnt));
+            App_S (M_Line, M_Len, " rdrand=");
+            App_S (M_Line, M_Len, (if Caps.Has_RdRand then "1" else "0"));
+            App_S (M_Line, M_Len, " iommu=");
+            App_S (M_Line, M_Len, (if Caps.Has_IOMMU then "1" else "0"));
+
+            Win_Pkt_Cnt   := 0;
+            Win_Pkt_SumUs := 0;
+            Win_Pkt_MaxUs := 0;
+
+            --  Publish all 3 lines to UDP :9443 responder (+ [NIC  ] appended there)
+            App_S (All_Ln, All_L, T_Line (1 .. T_Len));
+            App_S (All_Ln, All_L, (1 => ASCII.LF));
+            App_S (All_Ln, All_L, C_Line (1 .. C_Len));
+            App_S (All_Ln, All_L, (1 => ASCII.LF));
+            App_S (All_Ln, All_L, M_Line (1 .. M_Len));
+            NakedQUIC_E1000.Set_Telemetry_Summary (All_Ln (1 .. All_L));
             NakedQUIC_E1000.Format_NIC_Telemetry (N_Line, N_Len);
 
-            --  Fixed non-scrolling bottom HUD (no GOP framebuffer scroll stall!)
+            --  Fixed non-scrolling 5-row bottom HUD (zero GOP scroll stall!)
             if FB.Is_Active then
-               FB.Draw_HUD_Line (0, "=== NAKEDWEBTRANSPORT LIVE TELEMETRY (ip=" & NakedWT_IP_Config.IP_Label & " :443 / telem :9443) ===", Accent => True);
+               FB.Draw_HUD_Line (0, "=== NAKEDWEBTRANSPORT TELEMETRY (ip=" & NakedWT_IP_Config.IP_Label & " :443 / udp :9443) ===", Accent => True);
                FB.Draw_HUD_Line (1, T_Line (1 .. T_Len));
-               FB.Draw_HUD_Line (2, N_Line (1 .. N_Len));
+               FB.Draw_HUD_Line (2, C_Line (1 .. C_Len));
+               FB.Draw_HUD_Line (3, M_Line (1 .. M_Len));
+               FB.Draw_HUD_Line (4, N_Line (1 .. N_Len));
             else
                Ser.Put_Line (T_Line (1 .. T_Len));
+               Ser.Put_Line (C_Line (1 .. C_Len));
+               Ser.Put_Line (M_Line (1 .. M_Len));
                Ser.Put_Line (N_Line (1 .. N_Len));
             end if;
          end;
