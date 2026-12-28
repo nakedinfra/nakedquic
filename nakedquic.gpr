@@ -118,7 +118,7 @@ project NakedQUIC is
                "-lpthread");
          when "windows" =>
             for Default_Switches ("Ada") use
-              ("-Wl,--stack,0x20000000",
+              ("-Wl,--stack,0x04000000",
                "-L" & OpenSSL_Lib,
                "-lcrypto",
                "-lws2_32",
