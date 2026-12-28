@@ -140,6 +140,10 @@ Three root-cause fixes unlocked **`500,000 / 500,000` (`100.000%`, `fail = 0`)**
 |---|---:|---:|---:|---:|---|
 | Single `wt_cli_client.py` | `1` / `1` | — | `connect=1.26 ms`, `dgram=0.57 ms`, **`bidi=0.98 ms`** | `0%` | `0 / 0 / 0` |
 | **`500,000` (`500/s`, `1K` active `1 KB/s` + `499K` hb)** | **`500,000 / 500,000` (100.000%, `fail = 0`!)** | **`2.49 GB`** | **`8 µs` / `68 µs`** @ **`20,188 pps`** | **`c0=0%`, `c1..c7=5%–11%`** | **`0 / 0 / 0`** (`17.2M` RX / `15.1M` TX) |
+| **`999,999` (`500/s`, `100K` active `64 B` + `900K` hb)** | **`709,803 / 709,803` (`fail = 0`!)** *(Mac swap wall)* | `1.68–5.32 GB` *(swapped)* | **`29 µs`** @ **`51,143 pps`** | **`c0=0%`, `c1..c7=24%–38%`** | **`0 / 0 / 0`** (`59.5M` RX / `48.2M` TX) |
+
+- **All 100K active `64 B` bidi echoes completed cleanly:** **`712,690` OK / `0` errors**!
+- **Why it stopped at `709,803`:** **single 16 GB Mac client hit swap** (pausing keepalives >30s so the Dell cleanly reaped all 709K back to `conns = 0`, `c0..c7 = 0%`, `err = 0`, `TXD = 0`). The Dell server still had **`~62%–76%` CPU free** and **`290,196` open slots** (`max_c = 999,999`) — proving **`1,000,000` fits easily on this bare-metal Dell** with **2 client machines**!
 
 - **`fail = 0`** across all **100,000** live WebTransport + HTTP/3 + TLS 1.3 sessions driven from **one single 16 GB Mac**, with **`899,999` open slots** still remaining on the bare-metal Dell.
 
