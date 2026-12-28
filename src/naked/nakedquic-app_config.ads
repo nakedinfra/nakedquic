@@ -27,14 +27,14 @@ package NakedQUIC.App_Config is
    --    handshakes per shard; Retry_HS_Threshold (<= 1,024) triggers stateless
    --    RFC 9000 §8.1 Retry address validation before exhausting handshake slots,
    --    (<= 16,896 per shard, keeping static .bss < 2 GiB) triggers CONNECTION_REFUSED.
-   App_Max_Connections           : constant := 100_000;
+   App_Max_Connections           : constant := 1_000_000;
    App_Handshake_Pool_Size       : constant := 256;
-   App_Max_Streams_Per_Conn      : constant := 32;
+   App_Max_Streams_Per_Conn      : constant := 8;
    App_Stream_Buffer_Size        : constant := 69632;
    App_Max_Stream_Ranges         : constant := 4;
-   App_Max_Retx_Entries          : constant := 64;
-   App_Max_Streams_Per_Packet    : constant := 16;
-   App_Max_Tracked_Packets       : constant := 128;
+   App_Max_Retx_Entries          : constant := 16;
+   App_Max_Streams_Per_Packet    : constant := 8;
+   App_Max_Tracked_Packets       : constant := 32;
    App_Max_Extra_Ack_Ranges      : constant := 8;
    App_Max_Token_Length          : constant := 64;
    App_Max_Transcript_Size       : constant := 8192;

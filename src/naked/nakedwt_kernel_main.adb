@@ -229,7 +229,7 @@ begin
            Unsigned_64 (if Active_SMP > 1 then Active_SMP - 1 else 1);
       begin
          if Budget_B > All_Shd_B + (64 * 1024 * 1024) then
-            Per_C_B := ((Budget_B - All_Shd_B) / 2) / Worker_Count;
+            Per_C_B := (((Budget_B - All_Shd_B) * 4) / 5) / Worker_Count;
          else
             Per_C_B := 16 * 1024 * 1024;
          end if;
@@ -413,6 +413,8 @@ begin
             App_U (M_Line, M_Len, Unsigned_64 (Dyn_Max_Conns));
             App_S (M_Line, M_Len, " map_mb=");
             App_U (M_Line, M_Len, Dyn_Mapped_MB);
+            App_S (M_Line, M_Len, " cb=");
+            App_U (M_Line, M_Len, Dyn_Conn_Bytes);
             App_S (M_Line, M_Len, " avg_us=");
             App_U (M_Line, M_Len, (if Sum_PPS > 0 then Unsigned_64 (Sum_Us / Sum_PPS) else 0));
             App_S (M_Line, M_Len, " max_us=");
