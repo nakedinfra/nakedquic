@@ -1,6 +1,7 @@
 with System.Storage_Elements; use System.Storage_Elements;
 with Interfaces;              use Interfaces;
 with NakedCore;
+with NakedCore.CPU;
 with NakedCore.Drivers.Serial;
 with NakedQUIC.Types;         use NakedQUIC.Types;
 with NakedQUIC.App_Config;    use NakedQUIC.App_Config;
@@ -8,30 +9,90 @@ with NakedQUIC.Connection;    use NakedQUIC.Connection;
 with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
 
 package NakedWT_Kernel_State is
-   --  Shard sits in static .bss (~46 MiB with HS_Pool=256).
-   --  Conns (up to 100,000 slots = ~2.48 GiB) is dynamically mapped in high RAM
-   --  at boot based on Caps.Usable_RAM_Bytes via Ensure_Physical_Mapped!
-   Shard      : Shard_State;
-   Cfg        : Server_Shared_Config;
-   Cur_Peer   : Endpoint;
-   Cur_Wire   : Datagram;
-   Cur_Now_Ms : U64 := 0;
+   Max_SMP_Cores : constant := 8;
+   subtype SMP_Core_Idx is Natural range 0 .. Max_SMP_Cores - 1;
+
+   --  Lock-free SPSC RX ring per core (128 packets x 8 cores = 1,024 queued)
+   RX_Ring_Cap : constant := 128;
+   subtype RX_Ring_Idx is Natural range 0 .. RX_Ring_Cap - 1;
+
+   type Queued_Pkt is record
+      Peer   : Endpoint;
+      Wire   : Datagram;
+      Now_Ms : U64 := 0;
+   end record;
+
+   type RX_Ring_Array is array (RX_Ring_Idx) of Queued_Pkt;
+
+   type Core_Mailbox is record
+      Head      : aliased NakedCore.Word_64 := 0; --  consumer-owned
+      Tail      : aliased NakedCore.Word_64 := 0; --  producer-owned
+      Drops     : aliased NakedCore.Word_64 := 0;
+      Ready     : aliased NakedCore.Word_64 := 0;
+      Busy_Ck   : aliased NakedCore.Word_64 := 0;
+      Pkt_Cnt   : aliased NakedCore.Word_64 := 0;
+      Pkt_SumUs : aliased NakedCore.Word_64 := 0;
+      Pkt_MaxUs : aliased NakedCore.Word_64 := 0;
+      CPU_Pct   : aliased Unsigned_64       := 0;
+      Last_Tick : U64                       := 0;
+      Ring      : RX_Ring_Array;
+   end record with Alignment => 64;
+
+   type Shard_Ptr_Type is access all Shard_State;
+   for Shard_Ptr_Type'Storage_Size use 0;
 
    type Conn_Array_Ptr is access all Conn_Array;
    for Conn_Array_Ptr'Storage_Size use 0;
 
-   Conns_Ptr      : Conn_Array_Ptr := null;
-   Dyn_Max_Conns  : Positive       := 1_024;
-   Dyn_Mapped_MB  : Unsigned_64    := 0;
-   Dyn_Conn_Bytes : constant Unsigned_64 :=
+   Cfg             : Server_Shared_Config;
+   Active_SMP      : Positive    := 1;
+   Dyn_Max_Conns   : Positive    := 1_024; --  total across all active cores
+   Per_Core_Conns  : Positive    := 1_024;
+   Dyn_Mapped_MB   : Unsigned_64 := 0;
+   TSC_Per_Us_Save : NakedCore.Word_64 := 1_000;
+
+   Dyn_Shard_Bytes : constant Unsigned_64 :=
+     Unsigned_64 (Shard_State'Max_Size_In_Storage_Elements);
+   Dyn_Conn_Bytes  : constant Unsigned_64 :=
      Unsigned_64 (Conn_Array'Max_Size_In_Storage_Elements / App_Max_Connections);
 
-   procedure Attach_High_RAM_Conns
-     (Phys_Base : Unsigned_64;
-      Max_Slots : Positive);
+   Shards    : array (SMP_Core_Idx) of Shard_Ptr_Type := (others => null);
+   Conns     : array (SMP_Core_Idx) of Conn_Array_Ptr := (others => null);
+   Mailboxes : array (SMP_Core_Idx) of Core_Mailbox;
 
-   procedure Zero_Mapped_Conns (Max_Slots : Positive);
+   --  Per-core trampoline scratch (each core owns its own slot!)
+   Cur_Core_Pkt : array (SMP_Core_Idx) of Queued_Pkt;
+   Cur_Core_Ms  : array (SMP_Core_Idx) of U64 := (others => 0);
 
-   procedure Do_Handle_Packet;
+   procedure Attach_Core_Memory
+     (Core_I      : SMP_Core_Idx;
+      Shard_Phys  : Unsigned_64;
+      Conns_Phys  : Unsigned_64;
+      Max_Slots   : Positive);
+
+   procedure Enqueue_Core_Pkt
+     (Core_I : SMP_Core_Idx;
+      Peer   : Endpoint;
+      Wire   : Datagram;
+      Now_Ms : U64);
+
+   procedure Run_Core_Step (Core_I : SMP_Core_Idx);
+   procedure AP_Worker_Entry (Core : NakedCore.Core_ID);
+
+   procedure Do_Handle_Core_0;
+   procedure Do_Handle_Core_1;
+   procedure Do_Handle_Core_2;
+   procedure Do_Handle_Core_3;
+   procedure Do_Handle_Core_4;
+   procedure Do_Handle_Core_5;
+   procedure Do_Handle_Core_6;
+   procedure Do_Handle_Core_7;
    procedure Do_Ping;
+
+   function Total_Packets_Rx return U64;
+   function Total_Packets_Tx return U64;
+   function Total_Handshakes return U64;
+   function Total_Active_Conns return Natural;
+   function Total_Send_Errors return U64;
+   function Total_MB_Drops return NakedCore.Word_64;
 end NakedWT_Kernel_State;

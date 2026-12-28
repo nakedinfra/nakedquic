@@ -1,17 +1,21 @@
 ------------------------------------------------------------------------------
---  NakedWT_Kernel_Main — Full Bare-Metal NakedQUIC TLS 1.3 + HTTP/3 Kernel --
+--  NakedWT_Kernel_Main — Multi-Core Bare-Metal NakedQUIC + HTTP/3 + WT     --
 --  License: Apache-2.0 | Zero OS | Zero Libc | Zero OpenSSL                --
 --                                                                          --
---  Boots directly on x86_64 (Dell I219-LM/e1000 or VirtIO-Net):            --
---    * Hardware RDRAND CSPRNG + RFC 9001 A.1 boot self-test (fail-closed)  --
---    * Hardware RDTSC monotonic millisecond clock                          --
---    * Quiet hot RX loop (zero per-packet UART/FB spam)                    --
---    * 1-second live telemetry HUD: CPU%, die temp (C), QUIC & NIC stats   --
+--  Shared-Nothing SMP (identical model to NakedKV):                        --
+--    * Brings ALL detected physical CPU cores online via NakedCore.CPU     --
+--    * Each core owns a disjoint high-RAM Shard_State + Conns slice        --
+--    * Core 0 polls I219-LM/e1000/VirtIO-Net -> (Src_IP,Src_Port) hash ->  --
+--      per-core lock-free 64B-aligned SPSC mailbox                         --
+--    * Only E1000 TX ring uses a tiny spinlock (all QUIC/TLS runs lock-free)--
+--    * Non-scrolling 5-row GOP HUD + live UDP :9443 telemetry (per-core %) --
 ------------------------------------------------------------------------------
 with System;
 with System.Machine_Code;    use System.Machine_Code;
 with Interfaces;             use Interfaces;
+with NakedCore;
 with NakedCore.Boot;
+with NakedCore.CPU;
 with NakedCore.Drivers.Serial;
 with NakedCore.Drivers.FB_Console;
 with NakedCore.Arch.X86_64.Platform;
@@ -20,15 +24,17 @@ with NakedQUIC.App_Config;    use NakedQUIC.App_Config;
 with NakedQUIC.Header;        use NakedQUIC.Header;
 with NakedQUIC.Crypto;        use NakedQUIC.Crypto;
 with NakedQUIC.OS_FFI;        use NakedQUIC.OS_FFI;
-with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
 with NakedQUIC_E1000;
 with NakedWT_Kernel_State;    use NakedWT_Kernel_State;
 with NakedWT_IP_Config;
 
 procedure NakedWT_Kernel_Main is
-   package Ser renames NakedCore.Drivers.Serial;
-   package FB  renames NakedCore.Drivers.FB_Console;
+   package Ser  renames NakedCore.Drivers.Serial;
+   package FB   renames NakedCore.Drivers.FB_Console;
    package Plat renames NakedCore.Arch.X86_64.Platform;
+
+   procedure Call_On_Big_Stack (Fn : System.Address)
+     with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
 
    procedure App_S (B : in out String; P : in out Natural; S : String) is
    begin
@@ -58,9 +64,6 @@ procedure NakedWT_Kernel_Main is
       end loop;
    end App_U;
 
-   procedure Call_On_Big_Stack (Fn : System.Address)
-     with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
-
    function CPU_Has_DTS return Boolean is
       EAX : Unsigned_32 := 0;
    begin
@@ -82,19 +85,18 @@ procedure NakedWT_Kernel_Main is
       return Unsigned_64 (Lo) or Shift_Left (Unsigned_64 (Hi), 32);
    end Read_MSR;
 
-   Has_DTS    : Boolean := False;
-   Tj_Max_C   : Unsigned_64 := 100;
+   Has_DTS  : Boolean     := False;
+   Tj_Max_C : Unsigned_64 := 100;
 
    procedure Read_CPU_Temp_C (Temp_C : out Unsigned_64; Valid : out Boolean) is
-      Therm : Unsigned_64;
-      Delta_C : Unsigned_64;
+      Therm, Delta_C : Unsigned_64;
    begin
       Temp_C := 0;
       Valid  := False;
       if not Has_DTS then
          return;
       end if;
-      Therm := Read_MSR (16#0000_019C#); --  IA32_THERM_STATUS
+      Therm := Read_MSR (16#0000_019C#);
       if (Therm and 16#8000_0000#) = 0 then
          return;
       end if;
@@ -107,8 +109,7 @@ procedure NakedWT_Kernel_Main is
 
    procedure Boot_Self_Test_RFC9001 is
       DCID : Connection_ID := Empty_CID;
-      CK   : QUIC_Keys;
-      SK   : QUIC_Keys;
+      CK, SK : QUIC_Keys;
       Exp_Key : constant Byte_Array (1 .. 16) :=
         (16#1F#, 16#36#, 16#96#, 16#13#, 16#DD#, 16#76#, 16#D5#, 16#46#,
          16#77#, 16#30#, 16#EF#, 16#CB#, 16#E3#, 16#B1#, 16#A2#, 16#2D#);
@@ -125,7 +126,7 @@ procedure NakedWT_Kernel_Main is
       DCID.Data (1 .. 8) := (16#83#, 16#94#, 16#C8#, 16#F0#, 16#3E#, 16#51#, 16#57#, 16#08#);
       Derive_Initial_Keys_Version (1, DCID, CK, SK);
       if CK.Key /= Exp_Key or else CK.IV /= Exp_IV or else CK.HP /= Exp_HP then
-         NakedCore.Boot.Panic ("RFC 9001 A.1 crypto self-test FAILED (check compiler opt)");
+         NakedCore.Boot.Panic ("RFC 9001 A.1 crypto self-test FAILED");
       end if;
       FFI_Random_Bytes (RNG_Test, RNG_St);
       if RNG_St /= Ok then
@@ -137,7 +138,9 @@ procedure NakedWT_Kernel_Main is
    Addr16 : constant Addr16_Bytes :=
      (NakedWT_IP_Config.IP_1, NakedWT_IP_Config.IP_2,
       NakedWT_IP_Config.IP_3, NakedWT_IP_Config.IP_4, others => 0);
-   St     : Status_Code;
+   St           : Status_Code;
+   Online_Cores : NakedCore.Core_Count := 1;
+   Caps         : Plat.Platform_Capabilities;
 
    Is_V6  : Boolean;
    P_Addr : Addr16_Bytes;
@@ -147,25 +150,21 @@ procedure NakedWT_Kernel_Main is
    P_ECN  : Raw_ECN_Bits;
    Got    : Boolean;
    Now_Ms       : U64 := 0;
-   Last_Tick_Ms : U64 := 0;
    Last_Stat_Ms : U64 := 0;
    Win_Start_Ck : NakedCore.Word_64 := 0;
-   Busy_Ck      : NakedCore.Word_64 := 0;
-   T0_Ck, T1_Ck : NakedCore.Word_64 := 0;
    Total_Ck     : NakedCore.Word_64 := 0;
-   CPU_Pct       : Unsigned_64 := 0;
-   Temp_C        : Unsigned_64 := 0;
-   Temp_OK       : Boolean := False;
-   Caps          : Plat.Platform_Capabilities;
-   TSC_Per_Us    : NakedCore.Word_64 := 1_000;
-   Win_Pkt_Cnt   : NakedCore.Word_64 := 0;
-   Win_Pkt_MaxUs : NakedCore.Word_64 := 0;
-   Win_Pkt_SumUs : NakedCore.Word_64 := 0;
-   Peer          : Endpoint;
-   Wire          : Datagram;
+   Temp_C       : Unsigned_64 := 0;
+   Temp_OK      : Boolean := False;
+   Peer         : Endpoint;
+   Wire         : Datagram;
+   Rx_Burst     : Natural;
+   Target_C     : SMP_Core_Idx;
 begin
+   --  Register SMP worker BEFORE Boot.Initialize (same pattern as NakedKV)
+   NakedCore.CPU.Register_Worker (AP_Worker_Entry'Access);
    NakedCore.Boot.Initialize (Emit_Banner => True);
-   Ser.Put_Line ("[NakedQUIC] Booting pure-SPARK QUIC v1/v2 + TLS 1.3 + HTTP/3...");
+
+   Ser.Put_Line ("[NakedQUIC] Booting SMP shared-nothing QUIC v1/v2 + TLS 1.3 + HTTP/3...");
    Boot_Self_Test_RFC9001;
 
    Has_DTS := CPU_Has_DTS;
@@ -180,93 +179,110 @@ begin
       end;
    end if;
 
+   NakedCore.CPU.Initialize_Multicore (Max_SMP_Cores, Online_Cores);
+   Active_SMP := Positive (Online_Cores);
+   if Active_SMP > Max_SMP_Cores then
+      Active_SMP := Max_SMP_Cores;
+   end if;
+
+   Caps := Plat.Get_Capabilities;
+   if Caps.TSC_Hz >= 1_000_000 then
+      TSC_Per_Us_Save := Caps.TSC_Hz / 1_000_000;
+   end if;
+
+   --  Dynamically map per-core disjoint (Shard_State + Conns) in high RAM!
+   declare
+      Usable_B  : constant Unsigned_64 := Unsigned_64 (Caps.Usable_RAM_Bytes);
+      Two_MiB   : constant Unsigned_64 := 16#0020_0000#;
+      Shard_2M  : constant Unsigned_64 := ((Dyn_Shard_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
+      Base_PA   : Unsigned_64;
+      Budget_B  : Unsigned_64;
+      All_Shd_B : constant Unsigned_64 := Unsigned_64 (Active_SMP) * Shard_2M;
+      Per_C_B   : Unsigned_64;
+      Conns_2M  : Unsigned_64;
+      Stride_B  : Unsigned_64;
+      Tot_Map_B : Unsigned_64;
+      Map_OK    : Boolean := False;
+      Slots     : Unsigned_64;
+   begin
+      if Usable_B >= 8 * 1024 * 1024 * 1024 then
+         Base_PA  := 16#0000_0001_0000_0000#; --  4 GiB (above PCIe MMIO hole)
+         Budget_B := Usable_B - (4 * 1024 * 1024 * 1024);
+      else
+         Base_PA  := 16#0000_0000_1000_0000#; --  256 MiB inside QEMU RAM
+         Budget_B := (if Usable_B > 512 * 1024 * 1024
+                      then Usable_B - 512 * 1024 * 1024
+                      else 256 * 1024 * 1024);
+      end if;
+
+      --  Reserve Shard_State for every active core, split remaining budget (up to 50%) for Conns
+      if Budget_B > All_Shd_B + (64 * 1024 * 1024) then
+         Per_C_B := ((Budget_B - All_Shd_B) / 2) / Unsigned_64 (Active_SMP);
+      else
+         Per_C_B := 16 * 1024 * 1024;
+      end if;
+
+      Slots := Per_C_B / Dyn_Conn_Bytes;
+      if Slots < 64 then
+         Slots := 64;
+      elsif Slots > Unsigned_64 (App_Max_Connections) then
+         Slots := Unsigned_64 (App_Max_Connections);
+      end if;
+      --  Cap total across all cores cleanly at 100,000 unless more RAM allows
+      if Slots * Unsigned_64 (Active_SMP) > Unsigned_64 (App_Max_Connections) then
+         Slots := Unsigned_64 (App_Max_Connections) / Unsigned_64 (Active_SMP);
+         if Slots < 64 then
+            Slots := 64;
+         end if;
+      end if;
+
+      Conns_2M  := ((Slots * Dyn_Conn_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
+      Stride_B  := Shard_2M + Conns_2M;
+      Tot_Map_B := Unsigned_64 (Active_SMP) * Stride_B;
+
+      Plat.Ensure_Physical_Mapped
+        (Phys_Base  => NakedCore.Phys_Addr (Base_PA),
+         Size_Bytes => NakedCore.Word_64 (Tot_Map_B),
+         Is_MMIO    => False,
+         Success    => Map_OK);
+      if not Map_OK then
+         NakedCore.Boot.Panic ("Ensure_Physical_Mapped failed for SMP Shards/Conns");
+      end if;
+
+      Per_Core_Conns := Positive (Slots);
+      Dyn_Max_Conns  := Per_Core_Conns * Active_SMP;
+      Dyn_Mapped_MB  := Tot_Map_B / (1024 * 1024);
+      Cfg.App_Cfg.Soft_Max_Connections := Per_Core_Conns;
+
+      for C in 0 .. Active_SMP - 1 loop
+         Attach_Core_Memory
+           (Core_I     => SMP_Core_Idx (C),
+            Shard_Phys => Base_PA + Unsigned_64 (C) * Stride_B,
+            Conns_Phys => Base_PA + Unsigned_64 (C) * Stride_B + Shard_2M,
+            Max_Slots  => Per_Core_Conns);
+      end loop;
+   end;
+
    FFI_Bind (Is_V6 => False, Addr16 => Addr16, Port => 443,
              Reuse_Port => False, Status => St);
    if St /= Ok then
       NakedCore.Boot.Panic ("NIC bind :443 failed (e1000/I219-LM and VirtIO-Net)");
    end if;
 
-   Init_Shard (Shard, ID => 1, Count => 1);
-   Ser.Put_Line ("[NakedQUIC] Testing 2MiB stack trampoline...");
+   Ser.Put_Line ("[NakedQUIC] Testing per-core 2MiB stack trampolines...");
    Call_On_Big_Stack (Do_Ping'Address);
    Ser.Put_Line ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label & " udp=443 alpn=h3 tls13=SPARKNaCl");
-   Ser.Put_String ("[HW   ] tsc_hz=");
-   Ser.Put_U64 (Plat.TSC_Frequency_Hz);
-   Ser.Put_String (" dts_temp=");
-   if Has_DTS then
-      Ser.Put_String ("on tjmax=");
-      Ser.Put_U64 (NakedCore.Word_64 (Tj_Max_C));
-      Ser.Put_Line ("C");
-   else
-      Ser.Put_Line ("n/a");
-   end if;
-
-   Caps := Plat.Get_Capabilities;
-   if Caps.TSC_Hz >= 1_000_000 then
-      TSC_Per_Us := Caps.TSC_Hz / 1_000_000;
-   end if;
-
-   --  Dynamic RAM-aware high-memory connection table mapping:
-   --    * >= 8 GiB RAM (e.g. 24 GB Dell): map at 4 GiB (above PCI MMIO hole)
-   --    * <  8 GiB RAM (e.g.  2 GB QEMU): map at 256 MiB inside guest RAM
-   declare
-      Usable_B  : constant Unsigned_64 := Unsigned_64 (Caps.Usable_RAM_Bytes);
-      Base_PA   : Unsigned_64;
-      Budget_B  : Unsigned_64;
-      Slot_Cap  : Unsigned_64;
-      Map_B     : Unsigned_64;
-      Map_OK    : Boolean := False;
-      Two_MiB   : constant Unsigned_64 := 16#0020_0000#;
-      Reserve_B : constant Unsigned_64 := 512 * 1024 * 1024;
-   begin
-      if Usable_B >= 8 * 1024 * 1024 * 1024 then
-         Base_PA  := 16#0000_0001_0000_0000#; --  4 GiB
-         Budget_B := Usable_B - (4 * 1024 * 1024 * 1024);
-      else
-         Base_PA  := 16#0000_0000_1000_0000#; --  256 MiB
-         Budget_B := (if Usable_B > Reserve_B then Usable_B - Reserve_B else 16 * 1024 * 1024);
-      end if;
-
-      --  Use up to 50% of available high-RAM budget (capped at App_Max_Connections)
-      Budget_B := Budget_B / 2;
-      Slot_Cap := Budget_B / Dyn_Conn_Bytes;
-      if Slot_Cap < 64 then
-         Slot_Cap := 64;
-      elsif Slot_Cap > Unsigned_64 (App_Max_Connections) then
-         Slot_Cap := Unsigned_64 (App_Max_Connections);
-      end if;
-
-      Map_B := ((Slot_Cap * Dyn_Conn_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
-      Plat.Ensure_Physical_Mapped
-        (Phys_Base  => NakedCore.Phys_Addr (Base_PA),
-         Size_Bytes => NakedCore.Word_64 (Map_B),
-         Is_MMIO    => False,
-         Success    => Map_OK);
-      if not Map_OK then
-         NakedCore.Boot.Panic ("Ensure_Physical_Mapped failed for dynamic Conns table");
-      end if;
-
-      Attach_High_RAM_Conns (Base_PA, Positive (Slot_Cap));
-      Dyn_Mapped_MB := Map_B / (1024 * 1024);
-      Zero_Mapped_Conns (Positive (Slot_Cap));
-      Cfg.App_Cfg.Soft_Max_Connections := Positive (Slot_Cap);
-      Ser.Put_String ("[MEM  ] Dynamic Conns=");
-      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Max_Conns));
-      Ser.Put_String (" mapped_mb=");
-      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Mapped_MB));
-      Ser.Put_String (" conn_b=");
-      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Conn_Bytes));
-      Ser.New_Line;
-   end;
-
    Win_Start_Ck := Plat.Clock_Ticks;
 
    loop
       FFI_Monotonic_Ms (Now_Ms);
-      FFI_Recv_ECN (Is_V6, P_Addr, P_Port, P_Data, P_Len, P_ECN, Got, St);
 
-      if Got and then P_Len > 0 then
-         T0_Ck := Plat.Clock_Ticks;
+      --  Drain up to 32 RX frames per burst & steer by (Src_IP, Src_Port) hash
+      Rx_Burst := 0;
+      loop
+         FFI_Recv_ECN (Is_V6, P_Addr, P_Port, P_Data, P_Len, P_ECN, Got, St);
+         exit when not Got or else P_Len = 0;
+
          Peer :=
            (Addr => (Family => IPv4,
                      V4     => (P_Addr (1), P_Addr (2), P_Addr (3), P_Addr (4))),
@@ -274,88 +290,66 @@ begin
          Wire.Data   := P_Data;
          Wire.Length := P_Len;
 
-         Cur_Peer   := Peer;
-         Cur_Wire   := Wire;
-         Cur_Now_Ms := Now_Ms;
-         Call_On_Big_Stack (Do_Handle_Packet'Address);
-         T1_Ck := Plat.Clock_Ticks;
-         if T1_Ck >= T0_Ck then
-            declare
-               Delta_Ck : constant NakedCore.Word_64 := T1_Ck - T0_Ck;
-               Delta_Us : constant NakedCore.Word_64 := Delta_Ck / TSC_Per_Us;
-            begin
-               Busy_Ck       := Busy_Ck + Delta_Ck;
-               Win_Pkt_Cnt   := Win_Pkt_Cnt + 1;
-               Win_Pkt_SumUs := Win_Pkt_SumUs + Delta_Us;
-               if Delta_Us > Win_Pkt_MaxUs then
-                  Win_Pkt_MaxUs := Delta_Us;
-               end if;
-            end;
-         end if;
-      else
-         --  Reduce die temperature & power draw while idle (was 98C tight-spin)
-         for P in 1 .. 16 loop
-            pragma Unreferenced (P);
-            Asm ("pause", Volatile => True);
-         end loop;
-      end if;
+         Target_C := SMP_Core_Idx
+           ((Natural (P_Addr (4)) * 31 + Natural (P_Port)) mod Active_SMP);
+         Enqueue_Core_Pkt (Target_C, Peer, Wire, Now_Ms);
 
-      if Now_Ms >= Last_Tick_Ms + 50 then
-         Last_Tick_Ms := Now_Ms;
-         T0_Ck := Plat.Clock_Ticks;
-         Tick_Connections (Shard, Conns_Ptr.all, Now_Ms, Cfg.App_Cfg);
-         T1_Ck := Plat.Clock_Ticks;
-         if T1_Ck >= T0_Ck then
-            declare
-               Delta_Ck : constant NakedCore.Word_64 := T1_Ck - T0_Ck;
-               Delta_Us : constant NakedCore.Word_64 := Delta_Ck / TSC_Per_Us;
-            begin
-               Busy_Ck       := Busy_Ck + Delta_Ck;
-               Win_Pkt_Cnt   := Win_Pkt_Cnt + 1;
-               Win_Pkt_SumUs := Win_Pkt_SumUs + Delta_Us;
-               if Delta_Us > Win_Pkt_MaxUs then
-                  Win_Pkt_MaxUs := Delta_Us;
-               end if;
-            end;
-         end if;
-      end if;
+         Rx_Burst := Rx_Burst + 1;
+         exit when Rx_Burst >= 32;
+      end loop;
+
+      --  Core 0 also executes its own shard!
+      Run_Core_Step (0);
 
       if Now_Ms >= Last_Stat_Ms + 1_000 then
          Last_Stat_Ms := Now_Ms;
-         T1_Ck := Plat.Clock_Ticks;
-         if T1_Ck > Win_Start_Ck then
-            Total_Ck := T1_Ck - Win_Start_Ck;
-            if Busy_Ck >= Total_Ck then
-               CPU_Pct := 100;
-            else
-               CPU_Pct := Unsigned_64 ((Busy_Ck * 100) / Total_Ck);
-            end if;
-         else
-            CPU_Pct := 0;
-         end if;
-         Win_Start_Ck := T1_Ck;
-         Busy_Ck      := 0;
-
-         Read_CPU_Temp_C (Temp_C, Temp_OK);
          declare
-            T_Line : String (1 .. 160) := (others => ' ');
-            T_Len  : Natural := 0;
-            C_Line : String (1 .. 160) := (others => ' ');
-            C_Len  : Natural := 0;
-            M_Line : String (1 .. 160) := (others => ' ');
-            M_Len  : Natural := 0;
-            N_Line : String (1 .. 160) := (others => ' ');
-            N_Len  : Natural := 0;
-            All_Ln : String (1 .. 512) := (others => ' ');
-            All_L  : Natural := 0;
-            Avg_Us : constant Unsigned_64 :=
-              (if Win_Pkt_Cnt > 0 then Unsigned_64 (Win_Pkt_SumUs / Win_Pkt_Cnt) else 0);
+            T1_Ck    : constant NakedCore.Word_64 := Plat.Clock_Ticks;
+            T_Line   : String (1 .. 160) := (others => ' ');
+            T_Len    : Natural := 0;
+            C_Line   : String (1 .. 160) := (others => ' ');
+            C_Len    : Natural := 0;
+            M_Line   : String (1 .. 160) := (others => ' ');
+            M_Len    : Natural := 0;
+            N_Line   : String (1 .. 160) := (others => ' ');
+            N_Len    : Natural := 0;
+            All_Ln   : String (1 .. 512) := (others => ' ');
+            All_L    : Natural := 0;
+            Sum_PPS  : NakedCore.Word_64 := 0;
+            Sum_Us   : NakedCore.Word_64 := 0;
+            Max_Us   : NakedCore.Word_64 := 0;
          begin
+            Total_Ck := (if T1_Ck > Win_Start_Ck then T1_Ck - Win_Start_Ck else 1);
+            Win_Start_Ck := T1_Ck;
+
+            for C in 0 .. Active_SMP - 1 loop
+               declare
+                  BCk : constant NakedCore.Word_64 := Mailboxes (C).Busy_Ck;
+                  Cnt : constant NakedCore.Word_64 := Mailboxes (C).Pkt_Cnt;
+                  SUs : constant NakedCore.Word_64 := Mailboxes (C).Pkt_SumUs;
+                  MUs : constant NakedCore.Word_64 := Mailboxes (C).Pkt_MaxUs;
+               begin
+                  Mailboxes (C).Busy_Ck   := 0;
+                  Mailboxes (C).Pkt_Cnt   := 0;
+                  Mailboxes (C).Pkt_SumUs := 0;
+                  Mailboxes (C).Pkt_MaxUs := 0;
+                  if BCk >= Total_Ck then
+                     Mailboxes (C).CPU_Pct := 100;
+                  else
+                     Mailboxes (C).CPU_Pct := Unsigned_64 ((BCk * 100) / Total_Ck);
+                  end if;
+                  Sum_PPS := Sum_PPS + Cnt;
+                  Sum_Us  := Sum_Us + SUs;
+                  if MUs > Max_Us then
+                     Max_Us := MUs;
+                  end if;
+               end;
+            end loop;
+
+            Read_CPU_Temp_C (Temp_C, Temp_OK);
             App_S (T_Line, T_Len, "[TELEM] up=");
             App_U (T_Line, T_Len, Unsigned_64 (Now_Ms / 1_000));
-            App_S (T_Line, T_Len, "s c0=");
-            App_U (T_Line, T_Len, CPU_Pct);
-            App_S (T_Line, T_Len, "% temp=");
+            App_S (T_Line, T_Len, "s temp=");
             if Temp_OK then
                App_U (T_Line, T_Len, Temp_C);
                App_S (T_Line, T_Len, "C");
@@ -363,29 +357,29 @@ begin
                App_S (T_Line, T_Len, "n/a");
             end if;
             App_S (T_Line, T_Len, " hs=");
-            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Handshakes_Ok));
+            App_U (T_Line, T_Len, Unsigned_64 (Total_Handshakes));
             App_S (T_Line, T_Len, " conns=");
-            App_U (T_Line, T_Len, Unsigned_64 (Shard.Table.Active_Count));
+            App_U (T_Line, T_Len, Unsigned_64 (Total_Active_Conns));
             App_S (T_Line, T_Len, " rx=");
-            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Packets_Rx));
+            App_U (T_Line, T_Len, Unsigned_64 (Total_Packets_Rx));
             App_S (T_Line, T_Len, " tx=");
-            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Packets_Tx));
+            App_U (T_Line, T_Len, Unsigned_64 (Total_Packets_Tx));
             App_S (T_Line, T_Len, " err=");
-            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Send_Errors));
+            App_U (T_Line, T_Len, Unsigned_64 (Total_Send_Errors));
+            App_S (T_Line, T_Len, " qd=");
+            App_U (T_Line, T_Len, Unsigned_64 (Total_MB_Drops));
 
-            App_S (C_Line, C_Len, "[CORES] det=");
+            App_S (C_Line, C_Len, "[CORES] ");
+            App_U (C_Line, C_Len, Unsigned_64 (Active_SMP));
+            App_S (C_Line, C_Len, "/");
             App_U (C_Line, C_Len, Unsigned_64 (Caps.Detected_Cores));
-            App_S (C_Line, C_Len, " on=");
-            App_U (C_Line, C_Len, Unsigned_64 (Caps.Online_Cores));
-            App_S (C_Line, C_Len, " numa=");
-            App_U (C_Line, C_Len, Unsigned_64 (Caps.NUMA_Nodes));
-            App_S (C_Line, C_Len, " c0=");
-            App_U (C_Line, C_Len, CPU_Pct);
-            App_S (C_Line, C_Len, "% c1..N=idle tsc_mhz=");
-            App_U (C_Line, C_Len, Unsigned_64 (Caps.TSC_Hz / 1_000_000));
-            App_S (C_Line, C_Len, " tjmax=");
-            App_U (C_Line, C_Len, Tj_Max_C);
-            App_S (C_Line, C_Len, "C");
+            for C in 0 .. Active_SMP - 1 loop
+               App_S (C_Line, C_Len, " c");
+               App_U (C_Line, C_Len, Unsigned_64 (C));
+               App_S (C_Line, C_Len, "=");
+               App_U (C_Line, C_Len, Mailboxes (C).CPU_Pct);
+               App_S (C_Line, C_Len, "%");
+            end loop;
 
             App_S (M_Line, M_Len, "[DEBUG] ram_mb=");
             App_U (M_Line, M_Len, Unsigned_64 (Caps.Usable_RAM_Bytes / (1024 * 1024)));
@@ -394,21 +388,12 @@ begin
             App_S (M_Line, M_Len, " map_mb=");
             App_U (M_Line, M_Len, Dyn_Mapped_MB);
             App_S (M_Line, M_Len, " avg_us=");
-            App_U (M_Line, M_Len, Avg_Us);
+            App_U (M_Line, M_Len, (if Sum_PPS > 0 then Unsigned_64 (Sum_Us / Sum_PPS) else 0));
             App_S (M_Line, M_Len, " max_us=");
-            App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_MaxUs));
+            App_U (M_Line, M_Len, Unsigned_64 (Max_Us));
             App_S (M_Line, M_Len, " pps=");
-            App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_Cnt));
-            App_S (M_Line, M_Len, " rdrand=");
-            App_S (M_Line, M_Len, (if Caps.Has_RdRand then "1" else "0"));
-            App_S (M_Line, M_Len, " iommu=");
-            App_S (M_Line, M_Len, (if Caps.Has_IOMMU then "1" else "0"));
+            App_U (M_Line, M_Len, Unsigned_64 (Sum_PPS));
 
-            Win_Pkt_Cnt   := 0;
-            Win_Pkt_SumUs := 0;
-            Win_Pkt_MaxUs := 0;
-
-            --  Publish all 3 lines to UDP :9443 responder (+ [NIC  ] appended there)
             App_S (All_Ln, All_L, T_Line (1 .. T_Len));
             App_S (All_Ln, All_L, (1 => ASCII.LF));
             App_S (All_Ln, All_L, C_Line (1 .. C_Len));
@@ -417,9 +402,8 @@ begin
             NakedQUIC_E1000.Set_Telemetry_Summary (All_Ln (1 .. All_L));
             NakedQUIC_E1000.Format_NIC_Telemetry (N_Line, N_Len);
 
-            --  Fixed non-scrolling 5-row bottom HUD (zero GOP scroll stall!)
             if FB.Is_Active then
-               FB.Draw_HUD_Line (0, "=== NAKEDWEBTRANSPORT TELEMETRY (ip=" & NakedWT_IP_Config.IP_Label & " :443 / udp :9443) ===", Accent => True);
+               FB.Draw_HUD_Line (0, "=== NAKEDWT SMP (" & NakedWT_IP_Config.IP_Label & " :443 / udp :9443) ===", Accent => True);
                FB.Draw_HUD_Line (1, T_Line (1 .. T_Len));
                FB.Draw_HUD_Line (2, C_Line (1 .. C_Len));
                FB.Draw_HUD_Line (3, M_Line (1 .. M_Len));

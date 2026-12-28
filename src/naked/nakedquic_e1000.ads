@@ -70,4 +70,12 @@ package NakedQUIC_E1000 is
       Payload  : NakedCore.Byte_Array;
       Status   : out NakedCore.Status_Code);
 
+   --  SMP-safe transmit used by AP workers (uses TX spinlock + IP->MAC cache).
+   procedure Send_QUIC_SMP
+     (Dst_IP   : IPv4_Address;
+      Src_Port : Port_Number;
+      Dst_Port : Port_Number;
+      Payload  : NakedCore.Byte_Array;
+      Status   : out NakedCore.Status_Code);
+
 end NakedQUIC_E1000;

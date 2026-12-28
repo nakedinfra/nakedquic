@@ -6,10 +6,23 @@ with NakedCore.Arch.X86_64.IO;       use NakedCore.Arch.X86_64.IO;
 with NakedCore.Arch.X86_64.Platform;
 
 with NakedCore.Drivers.PCI;
+with NakedCore.CPU;
 
 package body NakedQUIC_E1000 is
    package PCI renames NakedCore.Drivers.PCI;
    use type NakedCore.Status_Code;
+   use type IPv4_Address;
+
+   TX_Lock_Byte : aliased NakedCore.Byte := 0;
+   type MAC_Cache_Entry is record
+      Valid : Boolean      := False;
+      IP    : IPv4_Address := (0, 0, 0, 0);
+      MAC   : MAC_Address  := Zero_MAC;
+   end record;
+   MAC_Cache    : array (0 .. 15) of MAC_Cache_Entry;
+   Cached_Cfg   : Static_IPv4_Config;
+   Cached_UDP   : NakedCore.Networking.UDP.UDP_Table;
+   Cached_Ready : Boolean := False;
 
    package Ser renames NakedCore.Drivers.Serial;
 
@@ -996,6 +1009,11 @@ package body NakedQUIC_E1000 is
       end if;
 
       NakedQUIC_NIC_Adapter.Init (St, Cfg, Port, Status);
+      if Status = NakedCore.Status_OK then
+         Cached_Cfg   := Cfg;
+         Cached_UDP   := St.UDP_State;
+         Cached_Ready := True;
+      end if;
    end Discover_And_Start;
 
    procedure Poll_RX
@@ -1098,8 +1116,20 @@ package body NakedQUIC_E1000 is
          QUIC_MAC  => QUIC_MAC,
          Has_QUIC  => Has_QUIC);
 
+      if Has_QUIC then
+         declare
+            Slot : constant Natural := Natural (QUIC_View.Src_IP (4)) mod 16;
+         begin
+            NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
+            MAC_Cache (Slot) := (Valid => True, IP => QUIC_View.Src_IP, MAC => QUIC_MAC);
+            NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
+         end;
+      end if;
+
       if Has_Reply and then TX_Len > 0 then
+         NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
          E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
+         NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
          if not Sent_OK then
             Status := NakedCore.Status_Would_Block;
          end if;
@@ -1131,11 +1161,64 @@ package body NakedQUIC_E1000 is
          Status    => Status);
 
       if Status = NakedCore.Status_OK and then TX_Len > 0 then
+         NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
          E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
+         NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
          if not Sent_OK then
             Status := NakedCore.Status_Would_Block;
          end if;
       end if;
    end Send_QUIC;
+
+   procedure Send_QUIC_SMP
+     (Dst_IP   : IPv4_Address;
+      Src_Port : Port_Number;
+      Dst_Port : Port_Number;
+      Payload  : NakedCore.Byte_Array;
+      Status   : out NakedCore.Status_Code)
+   is
+      TX_Frame : Frame_Buffer := (others => 0);
+      TX_Len   : Frame_Length := 0;
+      Sent_OK  : Boolean := False;
+      Dst_MAC  : MAC_Address := Broadcast_MAC;
+      Slot     : constant Natural := Natural (Dst_IP (4)) mod 16;
+   begin
+      if not Cached_Ready then
+         Status := NakedCore.Status_Not_Initialized;
+         return;
+      end if;
+
+      NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
+      if MAC_Cache (Slot).Valid and then MAC_Cache (Slot).IP = Dst_IP then
+         Dst_MAC := MAC_Cache (Slot).MAC;
+      else
+         for I in MAC_Cache'Range loop
+            if MAC_Cache (I).Valid then
+               Dst_MAC := MAC_Cache (I).MAC;
+               exit;
+            end if;
+         end loop;
+      end if;
+
+      Build_Datagram_Frame
+        (Tbl       => Cached_UDP,
+         Cfg       => Cached_Cfg,
+         Dst_MAC   => Dst_MAC,
+         Dst_IP    => Dst_IP,
+         Src_Port  => Src_Port,
+         Dst_Port  => Dst_Port,
+         Payload   => Payload,
+         Out_Frame => TX_Frame,
+         Out_Len   => TX_Len,
+         Status    => Status);
+
+      if Status = NakedCore.Status_OK and then TX_Len > 0 then
+         E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
+         if not Sent_OK then
+            Status := NakedCore.Status_Would_Block;
+         end if;
+      end if;
+      NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
+   end Send_QUIC_SMP;
 
 end NakedQUIC_E1000;

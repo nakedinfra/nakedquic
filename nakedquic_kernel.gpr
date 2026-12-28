@@ -18,6 +18,7 @@ project NakedQUIC_Kernel is
       "third_party/libsparkcrypto/src/ada/generic",
       "vendor/nakedcore/src/core",
       "vendor/nakedcore/src/boot",
+      "vendor/nakedcore/src/cpu",
       "vendor/nakedcore/src/arch",
       "vendor/nakedcore/src/arch/x86_64",
       "vendor/nakedcore/src/memory",
@@ -31,7 +32,7 @@ project NakedQUIC_Kernel is
       "vendor/nakedcore/src/drivers/serial/x86_64",
       "vendor/nakedcore/src/drivers/virtio",
       "vendor/nakedcore/src/drivers/virtio/x86_64",
-      "vendor/nakedcore/profiles/networked");
+      "vendor/nakedcore/profiles/multitenant");
 
    for Excluded_Source_Files use
      ("udp_server_main.adb",

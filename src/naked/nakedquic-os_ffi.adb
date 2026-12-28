@@ -169,10 +169,8 @@ package body NakedQUIC.OS_FFI is
          Payload (I) := NakedCore.Byte (Data (I));
       end loop;
       if Use_E1000 then
-         NakedQUIC_E1000.Send_QUIC
-           (St       => NIC_St,
-            Dst_MAC  => Last_MAC,
-            Dst_IP   => Dst_IP,
+         NakedQUIC_E1000.Send_QUIC_SMP
+           (Dst_IP   => Dst_IP,
             Src_Port => NakedCore.Networking.Port_Number (Bound_Port),
             Dst_Port => NakedCore.Networking.Port_Number (Port),
             Payload  => Payload,
