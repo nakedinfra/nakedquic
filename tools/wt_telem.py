@@ -15,7 +15,17 @@ s.settimeout(2.0)
 while True:
     try:
         s.sendto(b"TELEM", (args.host, args.port))
-        data, _ = s.recvfrom(2048)
+        deadline = time.monotonic() + 2.0
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise socket.timeout
+            s.settimeout(rem)
+            data, addr = s.recvfrom(2048)
+            # Ignore stray UDP packets from recently reused ephemeral ports
+            # (e.g. QUIC v1 replies arriving from :443 under 10K churn).
+            if addr == (args.host, args.port) and data.startswith(b"[TELEM]"):
+                break
         if args.watch:
             print("\033[2J\033[H", end="")
         print(f"=== NakedWT Live Telemetry ({args.host}:{args.port}) ===")

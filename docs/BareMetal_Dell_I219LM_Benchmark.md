@@ -61,16 +61,20 @@ Recorded on **2026-12-28** directly over point-to-point Ethernet (`192.168.50.1/
 | **2,500** | **2,500 / 2,500** | **17,389 / 0** | `710.1 msg/s` / `11.63 Mbps` | **`0.46 ms`** | `79.97 ms` | `0 / 0 / 0 / 0` |
 
 ### Multi-Process `8 × 1,250 = 10,000` Sessions (`--ramp-rate 250/s` each, `12s`)
-| Metric | `d115bca` | `6203df0` | Gain |
-|---|---:|---:|---:|
-| Peak live simultaneous sessions | `8,754` | **`9,924`** (`hs=11,950`) | **+1,170 sessions** |
-| `conns_ok` | `6,978 / 10,000` | **`8,299 / 10,000`** | **+1,321 (+19%)** |
-| `msg_ok` | `55,042` | **`75,662`** | **+37.5%** |
-| `msg_err` | `3,680` | **`212`** | **17.4× fewer errors** |
-| Server queue drops (`qd`) | `745` | **`0`** | **ZERO drops** |
-| Server `err` / `TXD` | `0` / `0` | **`0` / `0`** | **Clean** |
-| Burst `avg_us` (per pkt) | `1,484–1,669 µs` | **`578–1,201 µs`** | **~1.4–2.6× faster** |
-| `min` RTT (all 8 workers) | `0.68 ms` | **`0.48–0.54 ms`** | **~25% faster** |
+| Metric | `d115bca` | `6203df0` | **`634588b` (TX lock + 64× PAUSE)** | vs Baseline |
+|---|---:|---:|---:|---:|
+| `conns_ok` | `6,978 / 10,000` | `8,299 / 10,000` | **`9,778 / 10,000` (97.8%)** | **+40%** |
+| `msg_ok` | `55,042` | `75,662` | **`103,904`** | **+89%** |
+| `msg_err` | `3,680` | `212` | `490` | **7.5× fewer** |
+| Aggregate goodput (RX+TX) | `28.41 Mbps` | — | **`54.75 Mbps` (`3,341.3 msg/s`)** | **1.93×** |
+| Server queue drops (`qd`) | `745` | `0` | **`0`** | **ZERO drops** |
+| Server `err` / `TXD` | `0` / `0` | `0` / `0` | **`0` / `0`** | **Clean** |
+| `min` RTT (all 8 workers) | `0.68 ms` | `0.48–0.54 ms` | **`0.47–0.53 ms`** | **~30% lower** |
+| `p50` RTT (all 8 workers) | — | `57–138 ms` | **`11.37–32.48 ms`** | **~4× lower** |
+| `p95` RTT (all 8 workers) | — | `3,075–4,283 ms` | **`1,976–2,380 ms`** | **~1.8× lower** |
+| `p99` RTT (all 8 workers) | — | `4,999–6,191 ms` | **`3,092–3,347 ms`** | **~1.8× lower** |
+| `mean` RTT (all 8 workers) | — | `622–691 ms` | **`334–387 ms`** | **~1.8× lower** |
+| Die temp | `98°C` | `97–100°C` | **`96–99°C`** | Cooler at 2× load |
 
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
