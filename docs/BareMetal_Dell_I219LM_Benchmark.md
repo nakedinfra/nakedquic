@@ -129,6 +129,18 @@ Shrinking `App_Max_Streams_Per_Conn` (`32 → 8`), `App_Max_Retx_Entries` (`64 �
 - **Peak cumulative stats (no reboot):** **`1,255,759` TLS 1.3 handshakes**, **`39,023,431` RX / `28,575,255` TX** packets, **`err = 0`**, **`TXD = 0`**!
 - **Peak packet rate recorded:** **`103,068 pps`** (`avg_us = 10 µs`, `c1..c7 = 35%–61%`, `err = 0`, `TXD = 0`) while holding **`336,990`** live sessions!
 
+## 8. `500 ms` Tick + Avalanche Steering + `512K CID_Hash` (`564b788`, `map_mb=14,928 MB`)
+
+Three root-cause fixes unlocked **`500,000 / 500,000` (`100.000%`, `fail = 0`)** simultaneously live sessions on the same physical 24 GB Dell laptop from a **single 16 GB Mac (`2.49 GB` RSS)**:
+1. `Tick_Connections` interval `50 ms → 500 ms` (`22337dc`, ~2.5× less CPU).
+2. SplitMix 32-bit avalanche steering hash across Cores `1..7` (`22337dc`).
+3. `CID_Hash_Buckets: 65,536 → 524,288` (`564b788`, eliminated the `c2 = 99%` table-full probe cliff at `~362K` live).
+
+| Test | Simultaneously Live (client / server) | Mac RSS | Steady `avg_us` / `max_us` | Steady CPU/core | `err` / `MPC` / `TXD` |
+|---|---:|---:|---:|---:|---|
+| Single `wt_cli_client.py` | `1` / `1` | — | `connect=1.26 ms`, `dgram=0.57 ms`, **`bidi=0.98 ms`** | `0%` | `0 / 0 / 0` |
+| **`500,000` (`500/s`, `1K` active `1 KB/s` + `499K` hb)** | **`500,000 / 500,000` (100.000%, `fail = 0`!)** | **`2.49 GB`** | **`8 µs` / `68 µs`** @ **`20,188 pps`** | **`c0=0%`, `c1..c7=5%–11%`** | **`0 / 0 / 0`** (`17.2M` RX / `15.1M` TX) |
+
 - **`fail = 0`** across all **100,000** live WebTransport + HTTP/3 + TLS 1.3 sessions driven from **one single 16 GB Mac**, with **`899,999` open slots** still remaining on the bare-metal Dell.
 
 ## Key Tail-Latency Findings
