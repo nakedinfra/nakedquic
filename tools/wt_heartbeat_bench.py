@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
+import socket
 import ssl
 import statistics
 import sys
@@ -22,7 +24,27 @@ from urllib.parse import urlparse
 sys.path.insert(0, "/Users/sam/Documents/NakedWebTransport/tools")
 from aioquic.asyncio import connect
 from aioquic.quic.configuration import QuicConfiguration
+from aioquic.quic.connection import QuicConnection
 from wt_cli_client import WTClientProtocol, encode_close_capsule
+
+
+@asynccontextmanager
+async def connect_from_ip(host: str, port: int, local_ip: str, cfg: QuicConfiguration):
+    loop = asyncio.get_running_loop()
+    quic = QuicConnection(configuration=cfg)
+    transport, proto = await loop.create_datagram_endpoint(
+        lambda: WTClientProtocol(quic),
+        local_addr=(local_ip, 0),
+        family=socket.AF_INET,
+    )
+    try:
+        proto.connect((host, port))
+        await proto.wait_connected()
+        yield proto
+    finally:
+        proto.close()
+        await proto.wait_closed()
+        transport.close()
 
 
 def pct(vals: list[float], p: float) -> float:
@@ -44,11 +66,17 @@ async def worker(
     rtts: list[float],
     stats: dict[str, int],
     sem: asyncio.Semaphore,
+    local_ip: str | None = None,
 ) -> None:
     cfg = QuicConfiguration(alpn_protocols=["h3"], is_client=True, verify_mode=ssl.CERT_NONE)
     async with sem:
         try:
-            async with connect(host, port, configuration=cfg, create_protocol=WTClientProtocol) as proto:
+            ctx = (
+                connect_from_ip(host, port, local_ip, cfg)
+                if local_ip
+                else connect(host, port, configuration=cfg, create_protocol=WTClientProtocol)
+            )
+            async with ctx as proto:
                 st = await proto.open_session(f"{host}:{port}", path, origin)
                 if st != "200":
                     stats["conn_fail"] += 1
@@ -99,6 +127,7 @@ async def main() -> None:
     ap.add_argument("--ramp-rate", type=float, default=200.0, help="New connections per second (0=instant burst)")
     ap.add_argument("--mode", choices=["datagram", "bidi"], default="bidi")
     ap.add_argument("--origin", default="https://nakedinfra.dev")
+    ap.add_argument("--local-ip", default=None, help="Bind client UDP socket to a specific local IPv4 alias")
     args = ap.parse_args()
 
     u = urlparse(args.url)
@@ -114,7 +143,7 @@ async def main() -> None:
     async def launch(i: int) -> None:
         if args.ramp_rate > 0 and i > 0:
             await asyncio.sleep(i / args.ramp_rate)
-        await worker(i, host, port, path, args.origin, args.payload_bytes, args.duration, args.mode, args.interval, rtts, stats, sem)
+        await worker(i, host, port, path, args.origin, args.payload_bytes, args.duration, args.mode, args.interval, rtts, stats, sem, args.local_ip)
 
     await asyncio.gather(*[launch(i) for i in range(args.conns)])
     elapsed = max(0.001, time.perf_counter() - t0)
