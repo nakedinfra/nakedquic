@@ -17,6 +17,7 @@ with NakedQUIC.Crypto;        use NakedQUIC.Crypto;
 with NakedQUIC.OS_FFI;        use NakedQUIC.OS_FFI;
 with NakedQUIC.Server_Engine; use NakedQUIC.Server_Engine;
 with NakedWT_Kernel_State;   use NakedWT_Kernel_State;
+with NakedWT_IP_Config;
 
 procedure NakedWT_Kernel_Main is
    package Ser renames NakedCore.Drivers.Serial;
@@ -53,7 +54,9 @@ procedure NakedWT_Kernel_Main is
       Ser.Put_Line ("[NakedQUIC] Self-test PASS: RFC9001 A.1 + hardware RDRAND OK");
    end Boot_Self_Test_RFC9001;
 
-   Addr16 : constant Addr16_Bytes := (10, 0, 2, 15, others => 0);
+   Addr16 : constant Addr16_Bytes :=
+     (NakedWT_IP_Config.IP_1, NakedWT_IP_Config.IP_2,
+      NakedWT_IP_Config.IP_3, NakedWT_IP_Config.IP_4, others => 0);
    St     : Status_Code;
 
    Is_V6  : Boolean;
@@ -74,13 +77,13 @@ begin
    FFI_Bind (Is_V6 => False, Addr16 => Addr16, Port => 443,
              Reuse_Port => False, Status => St);
    if St /= Ok then
-      NakedCore.Boot.Panic ("VirtIO-Net bind :443 failed");
+      NakedCore.Boot.Panic ("NIC bind :443 failed (e1000/I219-LM and VirtIO-Net)");
    end if;
 
    Init_Shard (Shard, ID => 1, Count => 1);
    Ser.Put_Line ("[NakedQUIC] Testing 2MiB stack trampoline...");
    Call_On_Big_Stack (Do_Ping'Address);
-   Ser.Put_Line ("[NakedQUIC] READY ip=10.0.2.15 udp=443 alpn=h3 tls13=SPARKNaCl");
+   Ser.Put_Line ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label & " udp=443 alpn=h3 tls13=SPARKNaCl");
 
    loop
       FFI_Monotonic_Ms (Now_Ms);

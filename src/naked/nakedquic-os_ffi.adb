@@ -14,6 +14,7 @@ with NakedCore.Networking;
 with NakedCore.Networking.UDP;
 with NakedQUIC_NIC_Adapter;
 with NakedQUIC_Virtio;
+with NakedQUIC_E1000;
 
 package body NakedQUIC.OS_FFI is
 
@@ -25,6 +26,7 @@ package body NakedQUIC.OS_FFI is
    GW_Default       : constant Net.IPv4_Address := (10, 0, 2, 2);
 
    NIC_St      : NakedQUIC_NIC_Adapter.QUIC_NIC_State;
+   Use_E1000   : Boolean     := False;
    Bound_Port  : Port_Number := 443;
    Is_Bound    : Boolean     := False;
    Tick_Ms     : U64         := 0;
@@ -79,13 +81,25 @@ package body NakedQUIC.OS_FFI is
                 NakedCore.Byte (Addr16 (4)));
       end if;
       Bound_Port := Port;
-      NakedQUIC_Virtio.Start
+      Use_E1000  := False;
+      NakedQUIC_E1000.Discover_And_Start
         (St       => NIC_St,
          Local_IP => IP,
          Mask     => Mask_Default,
          Gateway  => GW_Default,
          Port     => NakedCore.Networking.Port_Number (Port),
          Status   => Net_St);
+      if Net_St = NakedCore.Status_OK then
+         Use_E1000 := True;
+      else
+         NakedQUIC_Virtio.Start
+           (St       => NIC_St,
+            Local_IP => IP,
+            Mask     => Mask_Default,
+            Gateway  => GW_Default,
+            Port     => NakedCore.Networking.Port_Number (Port),
+            Status   => Net_St);
+      end if;
       Is_Bound := (Net_St = NakedCore.Status_OK);
       Status   := (if Is_Bound then Ok else IO_Error);
    end FFI_Bind;
@@ -152,14 +166,25 @@ package body NakedQUIC.OS_FFI is
       for I in 1 .. Len loop
          Payload (I) := NakedCore.Byte (Data (I));
       end loop;
-      NakedQUIC_Virtio.Send_QUIC
-        (St       => NIC_St,
-         Dst_MAC  => Last_MAC,
-         Dst_IP   => Dst_IP,
-         Src_Port => NakedCore.Networking.Port_Number (Bound_Port),
-         Dst_Port => NakedCore.Networking.Port_Number (Port),
-         Payload  => Payload,
-         Status   => Net_St);
+      if Use_E1000 then
+         NakedQUIC_E1000.Send_QUIC
+           (St       => NIC_St,
+            Dst_MAC  => Last_MAC,
+            Dst_IP   => Dst_IP,
+            Src_Port => NakedCore.Networking.Port_Number (Bound_Port),
+            Dst_Port => NakedCore.Networking.Port_Number (Port),
+            Payload  => Payload,
+            Status   => Net_St);
+      else
+         NakedQUIC_Virtio.Send_QUIC
+           (St       => NIC_St,
+            Dst_MAC  => Last_MAC,
+            Dst_IP   => Dst_IP,
+            Src_Port => NakedCore.Networking.Port_Number (Bound_Port),
+            Dst_Port => NakedCore.Networking.Port_Number (Port),
+            Payload  => Payload,
+            Status   => Net_St);
+      end if;
       Status := (if Net_St = NakedCore.Status_OK then Ok else IO_Error);
    end FFI_Send_ECN;
 
@@ -216,15 +241,27 @@ package body NakedQUIC.OS_FFI is
       end if;
 
       Tick_Ms := Tick_Ms + 1;
-      NakedQUIC_Virtio.Poll_RX
-        (St        => NIC_St,
-         Port      => NakedCore.Networking.Port_Number (Bound_Port),
-         Now_Ms    => Unsigned_64 (Tick_Ms),
-         RX_Frame  => RX_Frame,
-         QUIC_View => Q_View,
-         QUIC_MAC  => Q_MAC,
-         Has_QUIC  => Has_Q,
-         Status    => Net_St);
+      if Use_E1000 then
+         NakedQUIC_E1000.Poll_RX
+           (St        => NIC_St,
+            Port      => NakedCore.Networking.Port_Number (Bound_Port),
+            Now_Ms    => Unsigned_64 (Tick_Ms),
+            RX_Frame  => RX_Frame,
+            QUIC_View => Q_View,
+            QUIC_MAC  => Q_MAC,
+            Has_QUIC  => Has_Q,
+            Status    => Net_St);
+      else
+         NakedQUIC_Virtio.Poll_RX
+           (St        => NIC_St,
+            Port      => NakedCore.Networking.Port_Number (Bound_Port),
+            Now_Ms    => Unsigned_64 (Tick_Ms),
+            RX_Frame  => RX_Frame,
+            QUIC_View => Q_View,
+            QUIC_MAC  => Q_MAC,
+            Has_QUIC  => Has_Q,
+            Status    => Net_St);
+      end if;
 
       Status := Ok;
       if Has_Q and then Q_View.Payload_Len > 0
