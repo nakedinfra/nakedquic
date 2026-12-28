@@ -40,6 +40,9 @@ package body NakedWT_Kernel_State is
       Mailboxes (Core_I).Head      := 0;
       Mailboxes (Core_I).Tail      := 0;
       Mailboxes (Core_I).Drops     := 0;
+      Mailboxes (Core_I).HS_Head   := 0;
+      Mailboxes (Core_I).HS_Tail   := 0;
+      Mailboxes (Core_I).HS_Drops  := 0;
       Mailboxes (Core_I).Busy_Ck   := 0;
       Mailboxes (Core_I).Pkt_Cnt   := 0;
       Mailboxes (Core_I).Pkt_SumUs := 0;
@@ -56,30 +59,88 @@ package body NakedWT_Kernel_State is
       Wire   : Datagram;
       Now_Ms : U64)
    is
-      Head : constant NakedCore.Word_64 :=
-        NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).Head'Address);
-      Tail : constant NakedCore.Word_64 := Mailboxes (Core_I).Tail;
-      Slot : constant RX_Ring_Idx := RX_Ring_Idx (Tail mod NakedCore.Word_64 (RX_Ring_Cap));
+      Is_Long : constant Boolean :=
+        Wire.Length > 0 and then (Wire.Data (1) and 16#80#) /= 0;
    begin
-      if Tail - Head >= NakedCore.Word_64 (RX_Ring_Cap) then
-         Mailboxes (Core_I).Drops := Mailboxes (Core_I).Drops + 1;
-         return;
+      if Is_Long then
+         declare
+            Head : constant NakedCore.Word_64 :=
+              NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).HS_Head'Address);
+            Tail : constant NakedCore.Word_64 := Mailboxes (Core_I).HS_Tail;
+            Slot : constant HS_Ring_Idx :=
+              HS_Ring_Idx (Tail mod NakedCore.Word_64 (HS_Ring_Cap));
+         begin
+            if Tail - Head >= NakedCore.Word_64 (HS_Ring_Cap) then
+               Mailboxes (Core_I).HS_Drops := Mailboxes (Core_I).HS_Drops + 1;
+               return;
+            end if;
+            Mailboxes (Core_I).HS_Ring (Slot).Peer   := Peer;
+            Mailboxes (Core_I).HS_Ring (Slot).Wire   := Wire;
+            Mailboxes (Core_I).HS_Ring (Slot).Now_Ms := Now_Ms;
+            NakedCore.CPU.Full_Memory_Barrier;
+            Mailboxes (Core_I).HS_Tail := Tail + 1;
+         end;
+      else
+         declare
+            Head : constant NakedCore.Word_64 :=
+              NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).Head'Address);
+            Tail : constant NakedCore.Word_64 := Mailboxes (Core_I).Tail;
+            Slot : constant RX_Ring_Idx :=
+              RX_Ring_Idx (Tail mod NakedCore.Word_64 (RX_Ring_Cap));
+         begin
+            if Tail - Head >= NakedCore.Word_64 (RX_Ring_Cap) then
+               Mailboxes (Core_I).Drops := Mailboxes (Core_I).Drops + 1;
+               return;
+            end if;
+            Mailboxes (Core_I).Ring (Slot).Peer   := Peer;
+            Mailboxes (Core_I).Ring (Slot).Wire   := Wire;
+            Mailboxes (Core_I).Ring (Slot).Now_Ms := Now_Ms;
+            NakedCore.CPU.Full_Memory_Barrier;
+            Mailboxes (Core_I).Tail := Tail + 1;
+         end;
       end if;
-      Mailboxes (Core_I).Ring (Slot).Peer   := Peer;
-      Mailboxes (Core_I).Ring (Slot).Wire   := Wire;
-      Mailboxes (Core_I).Ring (Slot).Now_Ms := Now_Ms;
-      NakedCore.CPU.Full_Memory_Barrier;
-      Mailboxes (Core_I).Tail := Tail + 1;
    end Enqueue_Core_Pkt;
 
-   procedure Handle_Core_On_Stack (Core_I : SMP_Core_Idx) is
-      Head, Tail : NakedCore.Word_64;
-      Slot       : RX_Ring_Idx;
-      T0, T1     : NakedCore.Word_64;
-      Did_Work   : Boolean := False;
-      Now_Ms     : U64;
-      Drained    : Natural := 0;
+   procedure Handle_One_Pkt (Core_I : SMP_Core_Idx) is
+      T0, T1 : NakedCore.Word_64;
    begin
+      T0 := Plat.Clock_Ticks;
+      Handle_Datagram
+        (Shards (Core_I).all,
+         Conns (Core_I).all,
+         Cfg,
+         Cur_Core_Pkt (Core_I).Peer,
+         Cur_Core_Pkt (Core_I).Wire,
+         Cur_Core_Pkt (Core_I).Now_Ms,
+         ECN_Not_ECT);
+      Flush_Dirty (Shards (Core_I).all, Conns (Core_I).all, Cur_Core_Pkt (Core_I).Now_Ms);
+      T1 := Plat.Clock_Ticks;
+      if T1 >= T0 then
+         declare
+            DCk : constant NakedCore.Word_64 := T1 - T0;
+            DUs : constant NakedCore.Word_64 := DCk / TSC_Per_Us_Save;
+         begin
+            Mailboxes (Core_I).Busy_Ck   := Mailboxes (Core_I).Busy_Ck + DCk;
+            Mailboxes (Core_I).Pkt_Cnt   := Mailboxes (Core_I).Pkt_Cnt + 1;
+            Mailboxes (Core_I).Pkt_SumUs := Mailboxes (Core_I).Pkt_SumUs + DUs;
+            if DUs > Mailboxes (Core_I).Pkt_MaxUs then
+               Mailboxes (Core_I).Pkt_MaxUs := DUs;
+            end if;
+         end;
+      end if;
+   end Handle_One_Pkt;
+
+   procedure Handle_Core_On_Stack (Core_I : SMP_Core_Idx) is
+      Head, Tail       : NakedCore.Word_64;
+      HS_Head, HS_Tail : NakedCore.Word_64;
+      Slot             : RX_Ring_Idx;
+      HS_Slot          : HS_Ring_Idx;
+      T0, T1           : NakedCore.Word_64;
+      Did_Work         : Boolean := False;
+      Now_Ms           : U64;
+      Drained          : Natural := 0;
+   begin
+      --  1. Priority lane: drain up to 16 short-header 1-RTT packets first
       Head := Mailboxes (Core_I).Head;
       Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).Tail'Address);
       NakedCore.CPU.Full_Memory_Barrier;
@@ -91,32 +152,23 @@ package body NakedWT_Kernel_State is
          Head := Head + 1;
          Mailboxes (Core_I).Head := Head;
          Drained := Drained + 1;
-
-         T0 := Plat.Clock_Ticks;
-         Handle_Datagram
-           (Shards (Core_I).all,
-            Conns (Core_I).all,
-            Cfg,
-            Cur_Core_Pkt (Core_I).Peer,
-            Cur_Core_Pkt (Core_I).Wire,
-            Cur_Core_Pkt (Core_I).Now_Ms,
-            ECN_Not_ECT);
-         Flush_Dirty (Shards (Core_I).all, Conns (Core_I).all, Cur_Core_Pkt (Core_I).Now_Ms);
-         T1 := Plat.Clock_Ticks;
-         if T1 >= T0 then
-            declare
-               DCk : constant NakedCore.Word_64 := T1 - T0;
-               DUs : constant NakedCore.Word_64 := DCk / TSC_Per_Us_Save;
-            begin
-               Mailboxes (Core_I).Busy_Ck   := Mailboxes (Core_I).Busy_Ck + DCk;
-               Mailboxes (Core_I).Pkt_Cnt   := Mailboxes (Core_I).Pkt_Cnt + 1;
-               Mailboxes (Core_I).Pkt_SumUs := Mailboxes (Core_I).Pkt_SumUs + DUs;
-               if DUs > Mailboxes (Core_I).Pkt_MaxUs then
-                  Mailboxes (Core_I).Pkt_MaxUs := DUs;
-               end if;
-            end;
-         end if;
+         Handle_One_Pkt (Core_I);
       end loop;
+
+      --  2. Handshake lane: process at most 1 long-header packet per step so
+      --     expensive TLS 1.3 bursts cannot stall queued 1-RTT echoes.
+      HS_Head := Mailboxes (Core_I).HS_Head;
+      HS_Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).HS_Tail'Address);
+      NakedCore.CPU.Full_Memory_Barrier;
+
+      if HS_Head /= HS_Tail then
+         Did_Work := True;
+         HS_Slot := HS_Ring_Idx (HS_Head mod NakedCore.Word_64 (HS_Ring_Cap));
+         Cur_Core_Pkt (Core_I) := Mailboxes (Core_I).HS_Ring (HS_Slot);
+         HS_Head := HS_Head + 1;
+         Mailboxes (Core_I).HS_Head := HS_Head;
+         Handle_One_Pkt (Core_I);
+      end if;
 
       Now_Ms := U64 (Plat.Clock_Microseconds / 1_000);
       if Now_Ms >= Mailboxes (Core_I).Last_Tick + 50 then
@@ -239,7 +291,7 @@ package body NakedWT_Kernel_State is
       Acc : NakedCore.Word_64 := 0;
    begin
       for C in 0 .. Active_SMP - 1 loop
-         Acc := Acc + Mailboxes (C).Drops;
+         Acc := Acc + Mailboxes (C).Drops + Mailboxes (C).HS_Drops;
       end loop;
       return Acc;
    end Total_MB_Drops;

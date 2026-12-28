@@ -36,6 +36,9 @@ procedure NakedWT_Kernel_Main is
    function C_Has_AESNI return Integer
      with Import, Convention => C, External_Name => "nakedwt_has_aesni";
 
+   function C_Has_PCLMUL return Integer
+     with Import, Convention => C, External_Name => "nakedwt_has_pclmul";
+
    procedure Call_On_Big_Stack (Fn : System.Address)
      with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
 
@@ -277,7 +280,9 @@ begin
    Ser.Put_Line
      ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label &
       " udp=443 alpn=h3 tls13=SPARKNaCl aesni=" &
-      (if C_Has_AESNI /= 0 then "1" else "0"));
+      (if C_Has_AESNI /= 0 then "1" else "0") &
+      " pclmul=" &
+      (if C_Has_PCLMUL /= 0 then "1" else "0"));
    Win_Start_Ck := Plat.Clock_Ticks;
 
    loop

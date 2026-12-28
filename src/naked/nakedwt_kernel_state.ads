@@ -12,9 +12,16 @@ package NakedWT_Kernel_State is
    Max_SMP_Cores : constant := 8;
    subtype SMP_Core_Idx is Natural range 0 .. Max_SMP_Cores - 1;
 
-   --  Lock-free SPSC RX ring per core (1,024 packets x 8 cores = 8,192 queued)
+   --  Lock-free dual SPSC RX rings per core:
+   --    * Fast_Ring (short-header 1-RTT): 1,024 packets x 8 cores = 8,192
+   --    * HS_Ring   (long-header Initial/HS/0-RTT): 256 x 8 cores = 2,048
+   --  Consumer always drains Fast_Ring first so TLS handshakes never
+   --  head-of-line block queued 1-RTT heartbeats.
    RX_Ring_Cap : constant := 1_024;
    subtype RX_Ring_Idx is Natural range 0 .. RX_Ring_Cap - 1;
+
+   HS_Ring_Cap : constant := 256;
+   subtype HS_Ring_Idx is Natural range 0 .. HS_Ring_Cap - 1;
 
    type Queued_Pkt is record
       Peer   : Endpoint;
@@ -23,11 +30,15 @@ package NakedWT_Kernel_State is
    end record;
 
    type RX_Ring_Array is array (RX_Ring_Idx) of Queued_Pkt;
+   type HS_Ring_Array is array (HS_Ring_Idx) of Queued_Pkt;
 
    type Core_Mailbox is record
-      Head      : aliased NakedCore.Word_64 := 0; --  consumer-owned
-      Tail      : aliased NakedCore.Word_64 := 0; --  producer-owned
+      Head      : aliased NakedCore.Word_64 := 0; --  consumer-owned (1-RTT)
+      Tail      : aliased NakedCore.Word_64 := 0; --  producer-owned (1-RTT)
       Drops     : aliased NakedCore.Word_64 := 0;
+      HS_Head   : aliased NakedCore.Word_64 := 0; --  consumer-owned (long hdr)
+      HS_Tail   : aliased NakedCore.Word_64 := 0; --  producer-owned (long hdr)
+      HS_Drops  : aliased NakedCore.Word_64 := 0;
       Ready     : aliased NakedCore.Word_64 := 0;
       Busy_Ck   : aliased NakedCore.Word_64 := 0;
       Pkt_Cnt   : aliased NakedCore.Word_64 := 0;
@@ -36,6 +47,7 @@ package NakedWT_Kernel_State is
       CPU_Pct   : aliased Unsigned_64       := 0;
       Last_Tick : U64                       := 0;
       Ring      : RX_Ring_Array;
+      HS_Ring   : HS_Ring_Array;
    end record with Alignment => 64;
 
    type Shard_Ptr_Type is access all Shard_State;

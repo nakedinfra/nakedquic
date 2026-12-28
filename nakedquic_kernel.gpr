@@ -54,6 +54,23 @@ project NakedQUIC_Kernel is
    package Compiler is
       for Default_Switches ("Ada") use
         ("-gnat2022", "-O1", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      --  Compile pure Curve25519/Ed25519 arithmetic at -O2 for ~2-3x faster
+      --  TLS 1.3 handshakes (keeping SHA-256/HKDF at -O1 where RFC9001 A.1
+      --  self-test is verified).
+      for Switches ("sparknacl.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("sparknacl-scalar.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("sparknacl-sign.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("sparknacl-car.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("sparknacl-mac.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("nakedquic-x25519.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
+      for Switches ("nakedquic-ed25519.adb") use
+        ("-gnat2022", "-O2", "-gnatp", "-ffunction-sections", "-fdata-sections");
       for Default_Switches ("Asm_Cpp") use ("-x", "assembler-with-cpp");
    end Compiler;
 

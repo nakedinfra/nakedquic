@@ -244,7 +244,27 @@ package body NakedQUIC.HW_Crypto is
       end if;
    end GF128_Shift_Right_1;
 
-   --  4-bit Shoup table GHASH multiply (32 nibble steps instead of 128 bit steps)
+   function C_Has_PCLMUL return Integer
+     with Import, Convention => C, External_Name => "nakedwt_has_pclmul";
+
+   procedure C_GF128_Mul
+     (X : System.Address;
+      H : System.Address)
+     with Import, Convention => C, External_Name => "nakedwt_gf128_mul";
+
+   PCLMUL_Checked : Boolean := False;
+   PCLMUL_Enabled : Boolean := False;
+
+   function Use_PCLMUL return Boolean is
+   begin
+      if not PCLMUL_Checked then
+         PCLMUL_Enabled := (C_Has_PCLMUL /= 0);
+         PCLMUL_Checked := True;
+      end if;
+      return PCLMUL_Enabled;
+   end Use_PCLMUL;
+
+   --  Hardware PCLMULQDQ or 4-bit Shoup table GHASH multiply
    procedure GF128_Mul (X : in out Block16; H : Block16) is
       type Table16 is array (0 .. 15) of Block16;
       M   : Table16 := (others => (others => 0));
@@ -257,6 +277,10 @@ package body NakedQUIC.HW_Crypto is
       Nib : Natural;
       Rem_B : Natural;
    begin
+      if Use_PCLMUL then
+         C_GF128_Mul (X'Address, H'Address);
+         return;
+      end if;
       M (8) := H;
       for I in reverse 0 .. 2 loop
          declare
