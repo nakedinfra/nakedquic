@@ -26,3 +26,4 @@ tests/bench/bench_loadgen
 tests/bench/quiche_bench_server/target/
 tests/interop/rust_quinn_client/target/
 tools/wt_bench_go/wt_bench_go
+tools/wt_bench_rs/target/

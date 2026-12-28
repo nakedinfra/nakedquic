@@ -100,7 +100,19 @@ Cumulative over the session without rebooting: **`282,793` TLS 1.3 handshakes**,
 | `50,000` (`600/s`, `22s` keepalive) | **`35,618 / 35,618` (100.000%!)** | **`38,884` / `38,332`** | **`7–8 µs` / `21–26 µs`** | **`c0=0%`, `c1..c7=3%–6%`** | **`0 / 0 / 0 / 0`** (`1.51M` RX / `1.45M` TX) |
 
 - **Zero drops anywhere** on the Dell server across `1,512,142` RX / `1,448,417` TX packets (`MPC=0`, `qd=0`, `err=0`, `TXD=0`).
-- **Remaining ceiling at `~35.6K`–`38.9K`:** macOS client / `quic-go` GC & socket pause under `35K+` concurrent Go goroutines (`100K` requires a second client machine or a C/Rust zero-allocation client).
+- **Remaining ceiling with Go `quic-go` (`~35.6K`–`38.9K`):** macOS client / `quic-go` GC & memory pause under `35K+` goroutines.
+
+## 6. Native Rust Multiplexed Load Generator (`tools/wt_bench_rs`, `fa1e104`, single Mac client!)
+
+Multiplexing connections in zero-GC Rust (`quinn` + `rustls` + `tokio`) over 128 UDP endpoints (`8` IP aliases × `16` sockets) used only **`~0.9–1.6 GB` Mac RAM** for **91,737** live WebTransport sessions:
+
+| Test | Simultaneously Live (client / server) | Mac RSS | Steady `avg_us` / `max_us` | Steady CPU/core | `err` / `qd` / `MPC` / `TXD` |
+|---|---:|---:|---:|---:|---|
+| `1,000` (`500/s`, `20s` keepalive) | **`1,000 / 1,000` (100.000%)** | — | — | — | `0 / 0 / 0 / 0` |
+| **`50,000` (`600/s`, `22s` keepalive)** | **`50,000 / 50,000` (100.000%!)** | **`1.15–1.33 GB`** | **`9 µs` / `33–75 µs`** | **`c0=0%`, `c1..c7=6%–10%`** | **`0 / 0 / 0 / 0`** |
+| **`99,995` (`600/s`, `22s` keepalive)** | **`91,737 / 91,737` (91.7%)** | **`0.89–1.59 GB`** | **`8 µs` / `57–72 µs`** | **`c0=0%`, `c1..c7=8%–13%`** | **`0 / 0 / 0 / 0`** (`2.41M` RX / `1.99M` TX) |
+
+- **Why `91,737` instead of `99,995`:** **pure hash skew** across the 7 worker shards (`14,285` slots each); cores `c4`/`c7` still had free capacity (`8%–10%` CPU) while the hottest shard(s) filled first. Zero server errors, zero queue drops, zero NIC missed packets across **2,411,816 RX / 1,991,463 TX** packets and **142,740** cumulative TLS 1.3 handshakes.
 
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
