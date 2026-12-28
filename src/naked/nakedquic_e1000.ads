@@ -34,6 +34,8 @@ package NakedQUIC_E1000 is
 
    procedure E1000_Dump_Status_If_Changed;
 
+   procedure E1000_Print_Telemetry;
+
    --  High-level NakedQUIC NIC adapter interface (mirrors NakedQUIC_Virtio).
    procedure Discover_And_Start
      (St       : out NakedQUIC_NIC_Adapter.QUIC_NIC_State;

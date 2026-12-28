@@ -823,6 +823,44 @@ package body NakedQUIC_E1000 is
    end E1000_Dump_Status_If_Changed;
 
 
+   procedure E1000_Print_Telemetry is
+      ST, LU, RDH, RDT, TDH, TDT, GPRC, MPC, TPT : Unsigned_32;
+   begin
+      if not Driver_Up then
+         return;
+      end if;
+      ST   := Read_Reg (REG_STATUS);
+      LU   := Shift_Right (ST and 16#02#, 1);
+      RDH  := Read_Reg (REG_RDH);
+      RDT  := Read_Reg (REG_RDT);
+      TDH  := Read_Reg (REG_TDH);
+      TDT  := Read_Reg (REG_TDT);
+      GPRC := Read_Reg (REG_GPRC);
+      MPC  := Read_Reg (REG_MPC);
+      TPT  := Read_Reg (REG_TPT);
+      Ser.Put_String ("[NIC  ] LU=");
+      Ser.Put_U64 (NakedCore.Word_64 (LU));
+      Ser.Put_String (" RDH=");
+      Ser.Put_U64 (NakedCore.Word_64 (RDH));
+      Ser.Put_String (" RDT=");
+      Ser.Put_U64 (NakedCore.Word_64 (RDT));
+      Ser.Put_String (" TDH=");
+      Ser.Put_U64 (NakedCore.Word_64 (TDH));
+      Ser.Put_String (" TDT=");
+      Ser.Put_U64 (NakedCore.Word_64 (TDT));
+      Ser.Put_String (" GPRC=");
+      Ser.Put_U64 (NakedCore.Word_64 (GPRC));
+      Ser.Put_String (" TPT=");
+      Ser.Put_U64 (NakedCore.Word_64 (TPT));
+      Ser.Put_String (" MPC=");
+      Ser.Put_U64 (NakedCore.Word_64 (MPC));
+      Ser.Put_String (" RX=");
+      Ser.Put_U64 (NakedCore.Word_64 (RX_Count));
+      Ser.Put_String (" TX=");
+      Ser.Put_U64 (NakedCore.Word_64 (TX_Count));
+      Ser.New_Line;
+   end E1000_Print_Telemetry;
+
    procedure Force_PCI_Power_D0 (Dev : PCI.PCI_Device_Info) is
       Cap_Ptr : Unsigned_8 := PCI.Config_Read_8 (Dev.Bus, Dev.Slot, Dev.Func, 16#34#);
       Seen    : Natural := 0;
