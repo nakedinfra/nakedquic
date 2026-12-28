@@ -234,6 +234,7 @@ jobs:
           make release TARGET_OS=windows
           ls -la bin/
           file bin/quic_server_main.exe || true
+          objdump -p bin/quic_server_main.exe | grep -i SizeOfImage || true
           ./bin/quic_server_main.exe --workers 1 --dev-cert --port 4433 > srv_smoke.log 2>&1 &
           SPID=$!
           READY=0
