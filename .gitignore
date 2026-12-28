@@ -25,3 +25,4 @@ tests/fuzz/bin_parser/
 tests/bench/bench_loadgen
 tests/bench/quiche_bench_server/target/
 tests/interop/rust_quinn_client/target/
+tools/wt_bench_go/wt_bench_go

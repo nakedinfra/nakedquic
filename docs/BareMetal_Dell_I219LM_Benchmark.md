@@ -76,6 +76,23 @@ Recorded on **2026-12-28** directly over point-to-point Ethernet (`192.168.50.1/
 | `mean` RTT (all 8 workers) | — | `622–691 ms` | **`334–387 ms`** | **~1.8× lower** |
 | Die temp | `98°C` | `97–100°C` | **`96–99°C`** | Cooler at 2× load |
 
+## 4. Native Go Load Generator (`tools/wt_bench_go`, `634588b`, 8 source IP aliases `192.168.50.10..17`)
+
+Switching from Python `aioquic` to a lightweight native Go `quic-go` client (`SetReadBuffer/SetWriteBuffer = 16 KB`) removed client event-loop jitter and revealed the real bare-metal ceiling:
+
+| Test | Peak Live (client / server) | Completed | `min` RTT | `p50` RTT | Steady `avg_us` / `max_us` | Steady CPU/core | Server `err` / `TXD` |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `10` (`1 KB/s` bidi) | `10` / `10` | `10 / 10` (100%) | **`0.32 ms`** | **`0.83 ms`** | — | `0%` | `0 / 0` |
+| `10,000` (`1 KB/s` bidi, `1,000/s` ramp) | `9,898` / `9,763` | **`9,903 / 10,000` (99.0%)** | **`0.19 ms`** | **`0.76 ms`** | **`9–10 µs` / `41–51 µs`** @ `18.8K pps` | **`3%–4%`** | `0 / 0` |
+| `25,000` (`64 B / 5s`, `1,000/s` ramp) | `21,350` / `17,213` | **`22,195 / 25,000` (88.8%)** | **`0.16 ms`** | `8.27 ms` | **`3–7 µs` / `16–46 µs`** | **`1%–2%`** | `0 / 0` |
+| `50,000` (`500/s`, no keepalive) | `49,994` / `15,458` *(30s idle cap)* | **`49,994 / 50,000` (99.988%)** | — | — | `0%–1%` idle | `24%–29%` ramp | `0 / 0` |
+| `50,000` (`300/s`, `22s` keepalive) | **`43,339` / `36,693`** (`29,059` held) | **`43,339 / 50,000` (86.7%)** | — | — | **`6–7 µs` / `21–25 µs`** | **`2%–4%`** | `0 / 0` |
+
+Cumulative over the session without rebooting: **`282,793` TLS 1.3 handshakes**, **`7,555,929` RX / `7,224,194` TX** packets, **`err = 0`**, **`TXD = 0`**.
+
+### Exact blocker observed above `~43K` live (for pushing to `100K`)
+- **Core 0 poller stall (`MPC`):** Core 0 runs both `Poll_RX` and its own `5.7 ms` TLS 1.3 handshakes, so bursts overflow the 256-entry `I219-LM` RX ring (`MPC=950` @ `26K` live, `600/s`). Dedicating Core 0 strictly to RX polling (routing handshakes to cores `1..7`) removes that ceiling.
+
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
 2. **TLS 1.3 handshake bursts (`X25519` + `Ed25519` + `HKDF`)** spike per-packet handling from **`~118 µs` (steady 1-RTT)** to **`~1,484–1,669 µs` (~14× higher!)**, stalling queued 1-RTT heartbeats behind handshakes on the same core.
