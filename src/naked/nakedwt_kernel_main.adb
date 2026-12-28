@@ -221,44 +221,50 @@ begin
                       else 256 * 1024 * 1024);
       end if;
 
-      --  Reserve Shard_State for every active core, split remaining budget (up to 50%) for Conns
-      if Budget_B > All_Shd_B + (64 * 1024 * 1024) then
-         Per_C_B := ((Budget_B - All_Shd_B) / 2) / Unsigned_64 (Active_SMP);
-      else
-         Per_C_B := 16 * 1024 * 1024;
-      end if;
+      --  When Active_SMP > 1, Core 0 is a pure NIC RX/TX poller so it never
+      --  pauses RX polling for a 5.7ms TLS 1.3 handshake; split capacity
+      --  across the (Active_SMP - 1) dedicated QUIC/TLS worker cores.
+      declare
+         Worker_Count : constant Unsigned_64 :=
+           Unsigned_64 (if Active_SMP > 1 then Active_SMP - 1 else 1);
+      begin
+         if Budget_B > All_Shd_B + (64 * 1024 * 1024) then
+            Per_C_B := ((Budget_B - All_Shd_B) / 2) / Worker_Count;
+         else
+            Per_C_B := 16 * 1024 * 1024;
+         end if;
 
-      Slots := Per_C_B / Dyn_Conn_Bytes;
-      if Slots < 64 then
-         Slots := 64;
-      elsif Slots > Unsigned_64 (App_Max_Connections) then
-         Slots := Unsigned_64 (App_Max_Connections);
-      end if;
-      --  Cap total across all cores cleanly at 100,000 unless more RAM allows
-      if Slots * Unsigned_64 (Active_SMP) > Unsigned_64 (App_Max_Connections) then
-         Slots := Unsigned_64 (App_Max_Connections) / Unsigned_64 (Active_SMP);
+         Slots := Per_C_B / Dyn_Conn_Bytes;
          if Slots < 64 then
             Slots := 64;
+         elsif Slots > Unsigned_64 (App_Max_Connections) then
+            Slots := Unsigned_64 (App_Max_Connections);
          end if;
-      end if;
+         if Slots * Worker_Count > Unsigned_64 (App_Max_Connections) then
+            Slots := Unsigned_64 (App_Max_Connections) / Worker_Count;
+            if Slots < 64 then
+               Slots := 64;
+            end if;
+         end if;
 
-      Conns_2M  := ((Slots * Dyn_Conn_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
-      Stride_B  := Shard_2M + Conns_2M;
-      Tot_Map_B := Unsigned_64 (Active_SMP) * Stride_B;
+         Conns_2M  := ((Slots * Dyn_Conn_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
+         Stride_B  := Shard_2M + Conns_2M;
+         Tot_Map_B := Unsigned_64 (Active_SMP) * Stride_B;
 
-      Plat.Ensure_Physical_Mapped
-        (Phys_Base  => NakedCore.Phys_Addr (Base_PA),
-         Size_Bytes => NakedCore.Word_64 (Tot_Map_B),
-         Is_MMIO    => False,
-         Success    => Map_OK);
-      if not Map_OK then
-         NakedCore.Boot.Panic ("Ensure_Physical_Mapped failed for SMP Shards/Conns");
-      end if;
+         Plat.Ensure_Physical_Mapped
+           (Phys_Base  => NakedCore.Phys_Addr (Base_PA),
+            Size_Bytes => NakedCore.Word_64 (Tot_Map_B),
+            Is_MMIO    => False,
+            Success    => Map_OK);
+         if not Map_OK then
+            NakedCore.Boot.Panic ("Ensure_Physical_Mapped failed for SMP Shards/Conns");
+         end if;
 
-      Per_Core_Conns := Positive (Slots);
-      Dyn_Max_Conns  := Per_Core_Conns * Active_SMP;
-      Dyn_Mapped_MB  := Tot_Map_B / (1024 * 1024);
-      Cfg.App_Cfg.Soft_Max_Connections := Per_Core_Conns;
+         Per_Core_Conns := Positive (Slots);
+         Dyn_Max_Conns  := Per_Core_Conns * Positive (Worker_Count);
+         Dyn_Mapped_MB  := Tot_Map_B / (1024 * 1024);
+         Cfg.App_Cfg.Soft_Max_Connections := Per_Core_Conns;
+      end;
 
       for C in 0 .. Active_SMP - 1 loop
          Attach_Core_Memory
@@ -301,16 +307,25 @@ begin
          Wire.Data   := P_Data;
          Wire.Length := P_Len;
 
-         Target_C := SMP_Core_Idx
-           ((Natural (P_Addr (4)) * 31 + Natural (P_Port)) mod Active_SMP);
+         if Active_SMP > 1 then
+            Target_C := SMP_Core_Idx
+              (1 + ((Natural (P_Addr (4)) * 31 + Natural (P_Port)) mod (Active_SMP - 1)));
+         else
+            Target_C := 0;
+         end if;
          Enqueue_Core_Pkt (Target_C, Peer, Wire, Now_Ms);
 
          Rx_Burst := Rx_Burst + 1;
-         exit when Rx_Burst >= 32;
+         exit when Rx_Burst >= 64;
       end loop;
 
-      --  Core 0 also executes its own shard!
-      Run_Core_Step (0);
+      --  On SMP systems Core 0 is dedicated to nonstop NIC RX polling so
+      --  I219-LM's 256-entry RX ring never overflows (MPC=0) during TLS bursts.
+      if Active_SMP = 1 then
+         Run_Core_Step (0);
+      elsif Rx_Burst = 0 then
+         NakedCore.CPU.Pause;
+      end if;
 
       if Now_Ms >= Last_Stat_Ms + 1_000 then
          Last_Stat_Ms := Now_Ms;
