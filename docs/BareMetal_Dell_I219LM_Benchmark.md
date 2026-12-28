@@ -114,6 +114,17 @@ Multiplexing connections in zero-GC Rust (`quinn` + `rustls` + `tokio`) over 128
 
 - **Why `91,737` instead of `99,995`:** **pure hash skew** across the 7 worker shards (`14,285` slots each); cores `c4`/`c7` still had free capacity (`8%–10%` CPU) while the hottest shard(s) filled first. Zero server errors, zero queue drops, zero NIC missed packets across **2,411,816 RX / 1,991,463 TX** packets and **142,740** cumulative TLS 1.3 handshakes.
 
+## 7. Compact `1M`-Capacity Build (`c32fca4`, `max_c=999,999`, `cb=12,816 B`, `map_mb=14,864 MB`)
+
+Shrinking `App_Max_Streams_Per_Conn` (`32 → 8`), `App_Max_Retx_Entries` (`64 → 16`), and `App_Max_Tracked_Packets` (`128 → 32`) cut per-connection RAM **2.6×** (`33.4 KiB → 12.5 KiB`) and raised Dell capacity to **`max_c = 999,999`** (`142,857 × 7` worker cores) in **`14.5 GiB`** RAM (`~9.5 GiB` still free on 24 GB):
+
+| Test | Simultaneously Live (client / server) | Mac RSS | Steady `avg_us` / `max_us` | Steady CPU/core | `err` / `qd` / `MPC` / `TXD` |
+|---|---:|---:|---:|---:|---|
+| Single `wt_cli_client.py` | `1` / `1` | — | `connect=1.29 ms`, `dgram=0.56 ms`, `bidi=1.02 ms` | `0%` | `0 / 0 / 0 / 0` |
+| **`100,000` (`600/s`, `22s` keepalive)** | **`100,000 / 100,000` (100.000%!)** | **`1.18–1.63 GB`** | **`8 µs` / `45–69 µs`** | **`c0=0%`, `c1..c7=6%–9%`** | **`0 / 0 / 0 / 0`** (`1.71M` RX / `1.47M` TX) |
+
+- **`fail = 0`** across all **100,000** live WebTransport + HTTP/3 + TLS 1.3 sessions driven from **one single 16 GB Mac**, with **`899,999` open slots** still remaining on the bare-metal Dell.
+
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
 2. **TLS 1.3 handshake bursts (`X25519` + `Ed25519` + `HKDF`)** spike per-packet handling from **`~118 µs` (steady 1-RTT)** to **`~1,484–1,669 µs` (~14× higher!)**, stalling queued 1-RTT heartbeats behind handshakes on the same core.
