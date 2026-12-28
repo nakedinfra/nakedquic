@@ -10,7 +10,7 @@ with NakedQUIC.App_Config; use NakedQUIC.App_Config;
 package NakedQUIC.CID_Hash with
   SPARK_Mode => On
 is
-   CID_Hash_Buckets : constant := 65536;
+   CID_Hash_Buckets : constant := 524288;
    CID_Hash_Mask    : constant U32 := U32 (CID_Hash_Buckets - 1);
    subtype CID_Bucket_Index is Natural range 0 .. CID_Hash_Buckets - 1;
    subtype CID_Bucket_Pos   is Natural range 0 .. CID_Hash_Buckets;
