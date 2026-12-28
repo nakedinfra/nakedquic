@@ -13,6 +13,7 @@ with System.Machine_Code;    use System.Machine_Code;
 with Interfaces;             use Interfaces;
 with NakedCore.Boot;
 with NakedCore.Drivers.Serial;
+with NakedCore.Drivers.FB_Console;
 with NakedCore.Arch.X86_64.Platform;
 with NakedQUIC.Types;         use NakedQUIC.Types;
 with NakedQUIC.Header;        use NakedQUIC.Header;
@@ -25,7 +26,36 @@ with NakedWT_IP_Config;
 
 procedure NakedWT_Kernel_Main is
    package Ser renames NakedCore.Drivers.Serial;
+   package FB  renames NakedCore.Drivers.FB_Console;
    package Plat renames NakedCore.Arch.X86_64.Platform;
+
+   procedure App_S (B : in out String; P : in out Natural; S : String) is
+   begin
+      for I in S'Range loop
+         exit when P >= B'Last;
+         P := P + 1;
+         B (P) := S (I);
+      end loop;
+   end App_S;
+
+   procedure App_U (B : in out String; P : in out Natural; V : Unsigned_64) is
+      Tmp : String (1 .. 20);
+      Idx : Natural := 0;
+      Cur : Unsigned_64 := V;
+   begin
+      if Cur = 0 then
+         App_S (B, P, "0");
+         return;
+      end if;
+      while Cur > 0 and then Idx < Tmp'Last loop
+         Idx := Idx + 1;
+         Tmp (Idx) := Character'Val (Character'Pos ('0') + Natural (Cur mod 10));
+         Cur := Cur / 10;
+      end loop;
+      for I in reverse 1 .. Idx loop
+         App_S (B, P, (1 => Tmp (I)));
+      end loop;
+   end App_U;
 
    procedure Call_On_Big_Stack (Fn : System.Address)
      with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
@@ -217,29 +247,48 @@ begin
          Busy_Ck      := 0;
 
          Read_CPU_Temp_C (Temp_C, Temp_OK);
-         Ser.Put_String ("[TELEM] up_s=");
-         Ser.Put_U64 (NakedCore.Word_64 (Now_Ms / 1_000));
-         Ser.Put_String (" cpu=");
-         Ser.Put_U64 (NakedCore.Word_64 (CPU_Pct));
-         Ser.Put_String ("% temp=");
-         if Temp_OK then
-            Ser.Put_U64 (NakedCore.Word_64 (Temp_C));
-            Ser.Put_String ("C");
-         else
-            Ser.Put_String ("n/a");
-         end if;
-         Ser.Put_String (" hs=");
-         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Handshakes_Ok));
-         Ser.Put_String (" conns=");
-         Ser.Put_U64 (NakedCore.Word_64 (Shard.Table.Active_Count));
-         Ser.Put_String (" rx=");
-         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Packets_Rx));
-         Ser.Put_String (" tx=");
-         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Packets_Tx));
-         Ser.Put_String (" err=");
-         Ser.Put_U64 (NakedCore.Word_64 (Shard.Metrics.Send_Errors));
-         Ser.New_Line;
-         NakedQUIC_E1000.E1000_Print_Telemetry;
+         declare
+            T_Line : String (1 .. 160) := (others => ' ');
+            T_Len  : Natural := 0;
+            N_Line : String (1 .. 160) := (others => ' ');
+            N_Len  : Natural := 0;
+         begin
+            App_S (T_Line, T_Len, "[TELEM] up_s=");
+            App_U (T_Line, T_Len, Unsigned_64 (Now_Ms / 1_000));
+            App_S (T_Line, T_Len, " cpu=");
+            App_U (T_Line, T_Len, CPU_Pct);
+            App_S (T_Line, T_Len, "% temp=");
+            if Temp_OK then
+               App_U (T_Line, T_Len, Temp_C);
+               App_S (T_Line, T_Len, "C");
+            else
+               App_S (T_Line, T_Len, "n/a");
+            end if;
+            App_S (T_Line, T_Len, " hs=");
+            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Handshakes_Ok));
+            App_S (T_Line, T_Len, " conns=");
+            App_U (T_Line, T_Len, Unsigned_64 (Shard.Table.Active_Count));
+            App_S (T_Line, T_Len, " rx=");
+            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Packets_Rx));
+            App_S (T_Line, T_Len, " tx=");
+            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Packets_Tx));
+            App_S (T_Line, T_Len, " err=");
+            App_U (T_Line, T_Len, Unsigned_64 (Shard.Metrics.Send_Errors));
+
+            --  Publish latest telemetry to UDP :9443 responder
+            NakedQUIC_E1000.Set_Telemetry_Summary (T_Line (1 .. T_Len));
+            NakedQUIC_E1000.Format_NIC_Telemetry (N_Line, N_Len);
+
+            --  Fixed non-scrolling bottom HUD (no GOP framebuffer scroll stall!)
+            if FB.Is_Active then
+               FB.Draw_HUD_Line (0, "=== NAKEDWEBTRANSPORT LIVE TELEMETRY (ip=" & NakedWT_IP_Config.IP_Label & " :443 / telem :9443) ===", Accent => True);
+               FB.Draw_HUD_Line (1, T_Line (1 .. T_Len));
+               FB.Draw_HUD_Line (2, N_Line (1 .. N_Len));
+            else
+               Ser.Put_Line (T_Line (1 .. T_Len));
+               Ser.Put_Line (N_Line (1 .. N_Len));
+            end if;
+         end;
       end if;
    end loop;
 end NakedWT_Kernel_Main;

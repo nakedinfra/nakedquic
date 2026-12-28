@@ -823,10 +823,53 @@ package body NakedQUIC_E1000 is
    end E1000_Dump_Status_If_Changed;
 
 
-   procedure E1000_Print_Telemetry is
-      ST, LU, RDH, RDT, TDH, TDT, GPRC, MPC, TPT : Unsigned_32;
+   Telem_Buf : String (1 .. 512) := (others => ' ');
+   Telem_Len : Natural := 0;
+
+   procedure App_S (B : in out String; P : in out Natural; S : String) is
    begin
+      for I in S'Range loop
+         exit when P >= B'Last;
+         P := P + 1;
+         B (P) := S (I);
+      end loop;
+   end App_S;
+
+   procedure App_U (B : in out String; P : in out Natural; V : Unsigned_64) is
+      Tmp : String (1 .. 20);
+      Idx : Natural := 0;
+      Cur : Unsigned_64 := V;
+   begin
+      if Cur = 0 then
+         App_S (B, P, "0");
+         return;
+      end if;
+      while Cur > 0 and then Idx < Tmp'Last loop
+         Idx := Idx + 1;
+         Tmp (Idx) := Character'Val (Character'Pos ('0') + Natural (Cur mod 10));
+         Cur := Cur / 10;
+      end loop;
+      for I in reverse 1 .. Idx loop
+         App_S (B, P, (1 => Tmp (I)));
+      end loop;
+   end App_U;
+
+   procedure Set_Telemetry_Summary (Text : String) is
+      N : constant Natural := Natural'Min (Text'Length, Telem_Buf'Length);
+   begin
+      for I in 1 .. N loop
+         Telem_Buf (I) := Text (Text'First + I - 1);
+      end loop;
+      Telem_Len := N;
+   end Set_Telemetry_Summary;
+
+   procedure Format_NIC_Telemetry (Buf : out String; Last : out Natural) is
+      ST, LU, RDH, RDT, TDH, TDT, GPRC, MPC, TPT : Unsigned_32 := 0;
+   begin
+      Buf  := (others => ' ');
+      Last := 0;
       if not Driver_Up then
+         App_S (Buf, Last, "[NIC  ] down");
          return;
       end if;
       ST   := Read_Reg (REG_STATUS);
@@ -838,27 +881,26 @@ package body NakedQUIC_E1000 is
       GPRC := Read_Reg (REG_GPRC);
       MPC  := Read_Reg (REG_MPC);
       TPT  := Read_Reg (REG_TPT);
-      Ser.Put_String ("[NIC  ] LU=");
-      Ser.Put_U64 (NakedCore.Word_64 (LU));
-      Ser.Put_String (" RDH=");
-      Ser.Put_U64 (NakedCore.Word_64 (RDH));
-      Ser.Put_String (" RDT=");
-      Ser.Put_U64 (NakedCore.Word_64 (RDT));
-      Ser.Put_String (" TDH=");
-      Ser.Put_U64 (NakedCore.Word_64 (TDH));
-      Ser.Put_String (" TDT=");
-      Ser.Put_U64 (NakedCore.Word_64 (TDT));
-      Ser.Put_String (" GPRC=");
-      Ser.Put_U64 (NakedCore.Word_64 (GPRC));
-      Ser.Put_String (" TPT=");
-      Ser.Put_U64 (NakedCore.Word_64 (TPT));
-      Ser.Put_String (" MPC=");
-      Ser.Put_U64 (NakedCore.Word_64 (MPC));
-      Ser.Put_String (" RX=");
-      Ser.Put_U64 (NakedCore.Word_64 (RX_Count));
-      Ser.Put_String (" TX=");
-      Ser.Put_U64 (NakedCore.Word_64 (TX_Count));
-      Ser.New_Line;
+      App_S (Buf, Last, "[NIC  ] LU=");     App_U (Buf, Last, Unsigned_64 (LU));
+      App_S (Buf, Last, " RDH=");           App_U (Buf, Last, Unsigned_64 (RDH));
+      App_S (Buf, Last, " RDT=");           App_U (Buf, Last, Unsigned_64 (RDT));
+      App_S (Buf, Last, " TDH=");           App_U (Buf, Last, Unsigned_64 (TDH));
+      App_S (Buf, Last, " TDT=");           App_U (Buf, Last, Unsigned_64 (TDT));
+      App_S (Buf, Last, " GPRC=");          App_U (Buf, Last, Unsigned_64 (GPRC));
+      App_S (Buf, Last, " TPT=");           App_U (Buf, Last, Unsigned_64 (TPT));
+      App_S (Buf, Last, " MPC=");           App_U (Buf, Last, Unsigned_64 (MPC));
+      App_S (Buf, Last, " RX=");            App_U (Buf, Last, RX_Count);
+      App_S (Buf, Last, " TX=");            App_U (Buf, Last, TX_Count);
+   end Format_NIC_Telemetry;
+
+   procedure E1000_Print_Telemetry is
+      Line : String (1 .. 160);
+      L    : Natural;
+   begin
+      Format_NIC_Telemetry (Line, L);
+      if L > 0 then
+         Ser.Put_Line (Line (1 .. L));
+      end if;
    end E1000_Print_Telemetry;
 
    procedure Force_PCI_Power_D0 (Dev : PCI.PCI_Device_Info) is
@@ -975,6 +1017,60 @@ package body NakedQUIC_E1000 is
 
       E1000_Poll_Receive_Frame (RX_Frame, RX_Len, Received);
       if not Received or else RX_Len = 0 then
+         return;
+      end if;
+
+      --  Lightweight live UDP :9443 telemetry responder (zero OS, zero scroll)
+      if RX_Len >= 42
+        and then RX_Frame (13) = 16#08# and then RX_Frame (14) = 16#00# -- IPv4
+        and then RX_Frame (24) = 17                                      -- UDP
+        and then Natural (RX_Frame (37)) * 256 + Natural (RX_Frame (38)) = Natural (Telemetry_Port)
+      then
+         declare
+            Src_MAC : constant MAC_Address :=
+              (RX_Frame (7), RX_Frame (8), RX_Frame (9),
+               RX_Frame (10), RX_Frame (11), RX_Frame (12));
+            Src_IP  : constant IPv4_Address :=
+              (RX_Frame (27), RX_Frame (28), RX_Frame (29), RX_Frame (30));
+            Src_P   : constant Port_Number :=
+              Port_Number (Natural (RX_Frame (35)) * 256 + Natural (RX_Frame (36)));
+            NIC_Ln  : String (1 .. 160);
+            NIC_L   : Natural;
+            Tot_L   : Natural;
+         begin
+            Format_NIC_Telemetry (NIC_Ln, NIC_L);
+            Tot_L := Telem_Len + 1 + NIC_L;
+            if Tot_L > 0 and then Tot_L <= 1200 then
+               declare
+                  Pay : NakedCore.Byte_Array (1 .. Tot_L);
+                  Pos : Natural := 0;
+               begin
+                  for I in 1 .. Telem_Len loop
+                     Pos := Pos + 1;
+                     Pay (Pos) := NakedCore.Byte (Character'Pos (Telem_Buf (I)));
+                  end loop;
+                  Pos := Pos + 1;
+                  Pay (Pos) := 10; -- LF
+                  for I in 1 .. NIC_L loop
+                     Pos := Pos + 1;
+                     Pay (Pos) := NakedCore.Byte (Character'Pos (NIC_Ln (I)));
+                  end loop;
+                  NakedQUIC_NIC_Adapter.Build_QUIC_TX_Frame
+                    (St        => St,
+                     Dst_MAC   => Src_MAC,
+                     Dst_IP    => Src_IP,
+                     Src_Port  => Telemetry_Port,
+                     Dst_Port  => Src_P,
+                     Payload   => Pay,
+                     Out_Frame => TX_Frame,
+                     Out_Len   => TX_Len,
+                     Status    => Status);
+                  if Status = NakedCore.Status_OK and then TX_Len > 0 then
+                     E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
+                  end if;
+               end;
+            end if;
+         end;
          return;
       end if;
 

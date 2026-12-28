@@ -36,6 +36,12 @@ package NakedQUIC_E1000 is
 
    procedure E1000_Print_Telemetry;
 
+   Telemetry_Port : constant Port_Number := 9443;
+
+   procedure Set_Telemetry_Summary (Text : String);
+
+   procedure Format_NIC_Telemetry (Buf : out String; Last : out Natural);
+
    --  High-level NakedQUIC NIC adapter interface (mirrors NakedQUIC_Virtio).
    procedure Discover_And_Start
      (St       : out NakedQUIC_NIC_Adapter.QUIC_NIC_State;
