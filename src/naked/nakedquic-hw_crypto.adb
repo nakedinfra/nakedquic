@@ -13,6 +13,7 @@
 ------------------------------------------------------------------------------
 pragma SPARK_Mode (Off);
 
+with System;
 with Interfaces; use Interfaces;
 with SPARKNaCl;
 with SPARKNaCl.Hashing.SHA256;
@@ -173,12 +174,50 @@ package body NakedQUIC.HW_Crypto is
       return S;
    end Raw_AES_ECB;
 
+   function C_Has_AESNI return Integer
+     with Import, Convention => C, External_Name => "nakedwt_has_aesni";
+
+   procedure C_AES_ECB_Block
+     (RK : System.Address;
+      NR : Unsigned_32;
+      In_B  : System.Address;
+      Out_B : System.Address)
+     with Import, Convention => C, External_Name => "nakedwt_aes_ecb_block";
+
+   procedure C_GCM_CTR
+     (RK    : System.Address;
+      NR    : Unsigned_32;
+      J0    : System.Address;
+      In_B  : System.Address;
+      Out_B : System.Address;
+      Len   : Unsigned_64)
+     with Import, Convention => C, External_Name => "nakedwt_gcm_ctr";
+
+   AESNI_Checked : Boolean := False;
+   AESNI_Enabled : Boolean := False;
+
+   function Use_AESNI return Boolean is
+   begin
+      if not AESNI_Checked then
+         AESNI_Enabled := (C_Has_AESNI /= 0);
+         AESNI_Checked := True;
+      end if;
+      return AESNI_Enabled;
+   end Use_AESNI;
+
    function AES_ECB_Block
      (RK : AES_Round_Keys;
       NR : AES_Rounds;
       B  : Byte_Array) return Byte_Array
    is
-     (Raw_AES_ECB (RK, NR, B));
+      Out_B : Block16;
+   begin
+      if Use_AESNI then
+         C_AES_ECB_Block (RK'Address, Unsigned_32 (NR), B'Address, Out_B'Address);
+         return Out_B;
+      end if;
+      return Raw_AES_ECB (RK, NR, B);
+   end AES_ECB_Block;
 
    procedure AES_Expand
      (Key    : Byte_Array;
@@ -345,6 +384,18 @@ package body NakedQUIC.HW_Crypto is
       Pos : Natural := 0;
       N   : Natural;
    begin
+      if Use_AESNI then
+         if In_B'Length > 0 then
+            C_GCM_CTR
+              (RK'Address,
+               Unsigned_32 (NR),
+               CB'Address,
+               In_B (In_B'First)'Address,
+               Out_B (Out_B'First)'Address,
+               Unsigned_64 (In_B'Length));
+         end if;
+         return;
+      end if;
       while Pos < In_B'Length loop
          Inc32 (CB);
          KS := AES_ECB_Block (RK, NR, CB);

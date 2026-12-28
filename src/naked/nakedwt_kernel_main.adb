@@ -33,6 +33,9 @@ procedure NakedWT_Kernel_Main is
    package FB   renames NakedCore.Drivers.FB_Console;
    package Plat renames NakedCore.Arch.X86_64.Platform;
 
+   function C_Has_AESNI return Integer
+     with Import, Convention => C, External_Name => "nakedwt_has_aesni";
+
    procedure Call_On_Big_Stack (Fn : System.Address)
      with Import, Convention => C, External_Name => "nakedwt_call_on_big_stack";
 
@@ -271,7 +274,10 @@ begin
 
    Ser.Put_Line ("[NakedQUIC] Testing per-core 2MiB stack trampolines...");
    Call_On_Big_Stack (Do_Ping'Address);
-   Ser.Put_Line ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label & " udp=443 alpn=h3 tls13=SPARKNaCl");
+   Ser.Put_Line
+     ("[NakedQUIC] READY ip=" & NakedWT_IP_Config.IP_Label &
+      " udp=443 alpn=h3 tls13=SPARKNaCl aesni=" &
+      (if C_Has_AESNI /= 0 then "1" else "0"));
    Win_Start_Ck := Plat.Clock_Ticks;
 
    loop
