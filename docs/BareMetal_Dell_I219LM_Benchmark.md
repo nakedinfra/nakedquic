@@ -123,8 +123,10 @@ Shrinking `App_Max_Streams_Per_Conn` (`32 → 8`), `App_Max_Retx_Entries` (`64 �
 | Single `wt_cli_client.py` | `1` / `1` | — | `connect=1.29 ms`, `dgram=0.56 ms`, `bidi=1.02 ms` | `0%` | `0 / 0 / 0 / 0` |
 | **`100,000` (`600/s`, `22s` keepalive)** | **`100,000 / 100,000` (100.000%!)** | **`1.18–1.63 GB`** | **`8 µs` / `45–69 µs`** | **`c0=0%`, `c1..c7=6%–9%`** | **`0 / 0 / 0 / 0`** (`1.71M` RX / `1.47M` TX) |
 | **`250,000` (`1,500/s`, `1K` active `1 KB/s` + `249K` hb)** | **`250,000 / 250,000` (100.000%!)** | **`1.73–2.92 GB`** | **`7 µs` / `57–72 µs`** | **`c0=0%`, `c1..c7=16%–25%`** | **`0 / 0 / 0 / 0`** (`6.62M` RX / `5.46M` TX) |
+| **`500,000` (`500/s`, `1K` active `1 KB/s` + `499K` hb)** | **`486,653 / 500,000` (97.3%)** | **`2.13–2.53 GB`** | **`58–103 µs`** | **`c0=0%`, `c1..c7=21%–58%`** | `0 / 0` up to **`393K`** (`fail=0`, `MPC=0`) |
 | **`500,000` (`1,200/s`, `1K` active `1 KB/s` + `499K` hb)** | **`417,718 / 500,000`** (`fail=82,282`) | **`2.38–3.35 GB`** | **`7–10 µs`** @ `14K–103K pps` | **`c0=0%`, `c1..c7=33%–61%`** | `0 / 1,615,724 / 0 / 0` (`20.3M` RX / `15.8M` TX) |
 
+- **Peak cumulative stats (no reboot):** **`1,255,759` TLS 1.3 handshakes**, **`39,023,431` RX / `28,575,255` TX** packets, **`err = 0`**, **`TXD = 0`**!
 - **Peak packet rate recorded:** **`103,068 pps`** (`avg_us = 10 µs`, `c1..c7 = 35%–61%`, `err = 0`, `TXD = 0`) while holding **`336,990`** live sessions!
 
 - **`fail = 0`** across all **100,000** live WebTransport + HTTP/3 + TLS 1.3 sessions driven from **one single 16 GB Mac**, with **`899,999` open slots** still remaining on the bare-metal Dell.
