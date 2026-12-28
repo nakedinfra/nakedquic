@@ -96,6 +96,7 @@ async def main() -> None:
     ap.add_argument("--duration", type=float, default=10.0)
     ap.add_argument("--payload-bytes", type=int, default=1024)
     ap.add_argument("--interval", type=float, default=1.0)
+    ap.add_argument("--ramp-rate", type=float, default=200.0, help="New connections per second (0=instant burst)")
     ap.add_argument("--mode", choices=["datagram", "bidi"], default="bidi")
     ap.add_argument("--origin", default="https://nakedinfra.dev")
     args = ap.parse_args()
@@ -110,12 +111,12 @@ async def main() -> None:
     sem = asyncio.Semaphore(max(1, args.conns))
 
     t0 = time.perf_counter()
-    await asyncio.gather(
-        *[
-            worker(i, host, port, path, args.origin, args.payload_bytes, args.duration, args.mode, args.interval, rtts, stats, sem)
-            for i in range(args.conns)
-        ]
-    )
+    async def launch(i: int) -> None:
+        if args.ramp_rate > 0 and i > 0:
+            await asyncio.sleep(i / args.ramp_rate)
+        await worker(i, host, port, path, args.origin, args.payload_bytes, args.duration, args.mode, args.interval, rtts, stats, sem)
+
+    await asyncio.gather(*[launch(i) for i in range(args.conns)])
     elapsed = max(0.001, time.perf_counter() - t0)
     mbps = (stats["bytes"] * 8.0) / (elapsed * 1_000_000.0)
     mps = stats["msg_ok"] / elapsed

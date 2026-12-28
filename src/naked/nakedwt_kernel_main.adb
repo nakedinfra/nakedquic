@@ -16,6 +16,7 @@ with NakedCore.Drivers.Serial;
 with NakedCore.Drivers.FB_Console;
 with NakedCore.Arch.X86_64.Platform;
 with NakedQUIC.Types;         use NakedQUIC.Types;
+with NakedQUIC.App_Config;    use NakedQUIC.App_Config;
 with NakedQUIC.Header;        use NakedQUIC.Header;
 with NakedQUIC.Crypto;        use NakedQUIC.Crypto;
 with NakedQUIC.OS_FFI;        use NakedQUIC.OS_FFI;
@@ -204,6 +205,60 @@ begin
    if Caps.TSC_Hz >= 1_000_000 then
       TSC_Per_Us := Caps.TSC_Hz / 1_000_000;
    end if;
+
+   --  Dynamic RAM-aware high-memory connection table mapping:
+   --    * >= 8 GiB RAM (e.g. 24 GB Dell): map at 4 GiB (above PCI MMIO hole)
+   --    * <  8 GiB RAM (e.g.  2 GB QEMU): map at 256 MiB inside guest RAM
+   declare
+      Usable_B  : constant Unsigned_64 := Unsigned_64 (Caps.Usable_RAM_Bytes);
+      Base_PA   : Unsigned_64;
+      Budget_B  : Unsigned_64;
+      Slot_Cap  : Unsigned_64;
+      Map_B     : Unsigned_64;
+      Map_OK    : Boolean := False;
+      Two_MiB   : constant Unsigned_64 := 16#0020_0000#;
+      Reserve_B : constant Unsigned_64 := 512 * 1024 * 1024;
+   begin
+      if Usable_B >= 8 * 1024 * 1024 * 1024 then
+         Base_PA  := 16#0000_0001_0000_0000#; --  4 GiB
+         Budget_B := Usable_B - (4 * 1024 * 1024 * 1024);
+      else
+         Base_PA  := 16#0000_0000_1000_0000#; --  256 MiB
+         Budget_B := (if Usable_B > Reserve_B then Usable_B - Reserve_B else 16 * 1024 * 1024);
+      end if;
+
+      --  Use up to 50% of available high-RAM budget (capped at App_Max_Connections)
+      Budget_B := Budget_B / 2;
+      Slot_Cap := Budget_B / Dyn_Conn_Bytes;
+      if Slot_Cap < 64 then
+         Slot_Cap := 64;
+      elsif Slot_Cap > Unsigned_64 (App_Max_Connections) then
+         Slot_Cap := Unsigned_64 (App_Max_Connections);
+      end if;
+
+      Map_B := ((Slot_Cap * Dyn_Conn_Bytes + Two_MiB - 1) / Two_MiB) * Two_MiB;
+      Plat.Ensure_Physical_Mapped
+        (Phys_Base  => NakedCore.Phys_Addr (Base_PA),
+         Size_Bytes => NakedCore.Word_64 (Map_B),
+         Is_MMIO    => False,
+         Success    => Map_OK);
+      if not Map_OK then
+         NakedCore.Boot.Panic ("Ensure_Physical_Mapped failed for dynamic Conns table");
+      end if;
+
+      Attach_High_RAM_Conns (Base_PA, Positive (Slot_Cap));
+      Dyn_Mapped_MB := Map_B / (1024 * 1024);
+      Zero_Mapped_Conns (Positive (Slot_Cap));
+      Cfg.App_Cfg.Soft_Max_Connections := Positive (Slot_Cap);
+      Ser.Put_String ("[MEM  ] Dynamic Conns=");
+      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Max_Conns));
+      Ser.Put_String (" mapped_mb=");
+      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Mapped_MB));
+      Ser.Put_String (" conn_b=");
+      Ser.Put_U64 (NakedCore.Word_64 (Dyn_Conn_Bytes));
+      Ser.New_Line;
+   end;
+
    Win_Start_Ck := Plat.Clock_Ticks;
 
    loop
@@ -248,7 +303,7 @@ begin
       if Now_Ms >= Last_Tick_Ms + 50 then
          Last_Tick_Ms := Now_Ms;
          T0_Ck := Plat.Clock_Ticks;
-         Tick_Connections (Shard, Conns, Now_Ms, Cfg.App_Cfg);
+         Tick_Connections (Shard, Conns_Ptr.all, Now_Ms, Cfg.App_Cfg);
          T1_Ck := Plat.Clock_Ticks;
          if T1_Ck >= T0_Ck then
             declare
@@ -334,9 +389,13 @@ begin
 
             App_S (M_Line, M_Len, "[DEBUG] ram_mb=");
             App_U (M_Line, M_Len, Unsigned_64 (Caps.Usable_RAM_Bytes / (1024 * 1024)));
-            App_S (M_Line, M_Len, " pkt_avg_us=");
+            App_S (M_Line, M_Len, " max_c=");
+            App_U (M_Line, M_Len, Unsigned_64 (Dyn_Max_Conns));
+            App_S (M_Line, M_Len, " map_mb=");
+            App_U (M_Line, M_Len, Dyn_Mapped_MB);
+            App_S (M_Line, M_Len, " avg_us=");
             App_U (M_Line, M_Len, Avg_Us);
-            App_S (M_Line, M_Len, " pkt_max_us=");
+            App_S (M_Line, M_Len, " max_us=");
             App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_MaxUs));
             App_S (M_Line, M_Len, " pps=");
             App_U (M_Line, M_Len, Unsigned_64 (Win_Pkt_Cnt));
