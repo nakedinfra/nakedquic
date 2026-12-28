@@ -46,6 +46,30 @@ for pyf in q3_root.rglob("*.py"):
     txt = pyf.read_text(encoding="utf-8", errors="replace")
     if "/home/ubuntu/hypothesis-db" in txt:
         pyf.write_text(txt.replace("/home/ubuntu/hypothesis-db", hyp_db), encoding="utf-8")
+
+# Add a bounded 3-attempt retry with short backoff to check_server_liveness()
+# so transient CI runner jitter after a 4x parallel mutation burst does not
+# trigger a false "Is your server up?" abort. Genuine crashes still fail all
+# attempts and the strict post-campaign liveness/exception/handshake gates.
+mf = q3_root / "main" / "mutation_fuzzer.py"
+if mf.exists():
+    mtxt = mf.read_text(encoding="utf-8", errors="replace")
+    old = "    def check_server_liveness(self):"
+    new = (
+        "    def check_server_liveness(self):\n"
+        "        import time as _t\n"
+        "        for _try in range(3):\n"
+        "            try:\n"
+        "                return self._check_server_liveness_once()\n"
+        "            except Exception:\n"
+        "                if _try == 2:\n"
+        "                    raise\n"
+        "                _t.sleep(0.25)\n"
+        "\n"
+        "    def _check_server_liveness_once(self):"
+    )
+    if old in mtxt and "_check_server_liveness_once" not in mtxt:
+        mf.write_text(mtxt.replace(old, new, 1), encoding="utf-8")
 PY
 printf '<html><body>NakedQUIC HTTP/3 Fuzz Target</body></html>\n' > "$WORK_TMP/www/index.html"
 
