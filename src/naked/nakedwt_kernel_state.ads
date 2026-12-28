@@ -12,8 +12,8 @@ package NakedWT_Kernel_State is
    Max_SMP_Cores : constant := 8;
    subtype SMP_Core_Idx is Natural range 0 .. Max_SMP_Cores - 1;
 
-   --  Lock-free SPSC RX ring per core (128 packets x 8 cores = 1,024 queued)
-   RX_Ring_Cap : constant := 128;
+   --  Lock-free SPSC RX ring per core (1,024 packets x 8 cores = 8,192 queued)
+   RX_Ring_Cap : constant := 1_024;
    subtype RX_Ring_Idx is Natural range 0 .. RX_Ring_Cap - 1;
 
    type Queued_Pkt is record
