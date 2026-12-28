@@ -91,7 +91,16 @@ Switching from Python `aioquic` to a lightweight native Go `quic-go` client (`Se
 Cumulative over the session without rebooting: **`282,793` TLS 1.3 handshakes**, **`7,555,929` RX / `7,224,194` TX** packets, **`err = 0`**, **`TXD = 0`**.
 
 ### Exact blocker observed above `~43K` live (for pushing to `100K`)
-- **Core 0 poller stall (`MPC`):** Core 0 runs both `Poll_RX` and its own `5.7 ms` TLS 1.3 handshakes, so bursts overflow the 256-entry `I219-LM` RX ring (`MPC=950` @ `26K` live, `600/s`). Dedicating Core 0 strictly to RX polling (routing handshakes to cores `1..7`) removes that ceiling.
+- **Core 0 poller stall (`MPC=950` @ `26K` live):** fixed in `fa1e104` by dedicating Core 0 strictly to nonstop NIC RX polling (`Rx_Burst=64`) and steering all connections across Cores `1..7` (`max_c=99,995`, `map_mb=3,344`).
+
+## 5. Dedicated Core 0 RX Poller (`fa1e104`, `max_c=99,995`, `7` worker cores)
+
+| Test | 100%-clean ramp | Peak Live (client / server) | Steady `avg_us` / `max_us` | Steady CPU/core | `err` / `qd` / `MPC` / `TXD` |
+|---|---:|---:|---:|---:|---|
+| `50,000` (`600/s`, `22s` keepalive) | **`35,618 / 35,618` (100.000%!)** | **`38,884` / `38,332`** | **`7–8 µs` / `21–26 µs`** | **`c0=0%`, `c1..c7=3%–6%`** | **`0 / 0 / 0 / 0`** (`1.51M` RX / `1.45M` TX) |
+
+- **Zero drops anywhere** on the Dell server across `1,512,142` RX / `1,448,417` TX packets (`MPC=0`, `qd=0`, `err=0`, `TXD=0`).
+- **Remaining ceiling at `~35.6K`–`38.9K`:** macOS client / `quic-go` GC & socket pause under `35K+` concurrent Go goroutines (`100K` requires a second client machine or a C/Rust zero-allocation client).
 
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
