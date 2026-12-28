@@ -1468,7 +1468,7 @@ is
          if Req.Is_WebTransport then
             Free_H3_Frag_Slot (Frag_Pool, H_St.Frag_Slot);
             declare
-               Hdr_Frame : Byte_Array (1 .. 180) := [others => 0];
+               Hdr_Frame : Byte_Array (1 .. 180);
                Hdr_Len   : Natural;
                St, Q_St  : Status_Code;
             begin
