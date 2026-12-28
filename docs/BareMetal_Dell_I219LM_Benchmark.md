@@ -45,6 +45,33 @@ Recorded on **2026-12-28** directly over point-to-point Ethernet (`192.168.50.1/
 @  8,536 pps:  c0=13% c1=13% c2=13% c3=13% c4=15% c5=13% c6=12% c7=13%  (avg=118 µs)
 ```
 
+## 3. Tuned 8-Core SMP (`6203df0`: `AES-NI` + `PCLMULQDQ` + Dual-Ring 1-RTT Priority + `-O2` Curve25519/Ed25519 + `RX_Ring_Cap=1,024`)
+
+### Single-Connection WebTransport (`wt_cli_client.py --scenario all`)
+| Scenario | `fa50935` | `6203df0` | Gain |
+|---|---:|---:|---:|
+| `connect` (cold TLS 1.3 + H3 `:status=200`) | `4.84 ms` | **`1.29 ms`** | **3.75× faster** |
+| `datagram` RTT | `4.06 ms` | **`0.62 ms`** | **6.5× faster** |
+| `bidi` stream RTT | `6.07 ms` | **`1.08 ms`** | **5.6× faster** |
+
+### Single-Process Heartbeat Sweep (`--ramp-rate 500/s`, `1024 B/s` bidi, `8s`)
+| Conns | Connected | `1 KB` Echoes OK / Err | Rate / Goodput | `min` RTT | `p50` RTT | `err` / `qd` / `MPC` / `TXD` |
+|---:|---:|---:|---:|---:|---:|---|
+| **1,000** | **1,000 / 1,000** | **7,952 / 0** | `588.4 msg/s` / `9.64 Mbps` | **`0.45 ms`** | `12.12 ms` | `0 / 0 / 0 / 0` |
+| **2,500** | **2,500 / 2,500** | **17,389 / 0** | `710.1 msg/s` / `11.63 Mbps` | **`0.46 ms`** | `79.97 ms` | `0 / 0 / 0 / 0` |
+
+### Multi-Process `8 × 1,250 = 10,000` Sessions (`--ramp-rate 250/s` each, `12s`)
+| Metric | `d115bca` | `6203df0` | Gain |
+|---|---:|---:|---:|
+| Peak live simultaneous sessions | `8,754` | **`9,924`** (`hs=11,950`) | **+1,170 sessions** |
+| `conns_ok` | `6,978 / 10,000` | **`8,299 / 10,000`** | **+1,321 (+19%)** |
+| `msg_ok` | `55,042` | **`75,662`** | **+37.5%** |
+| `msg_err` | `3,680` | **`212`** | **17.4× fewer errors** |
+| Server queue drops (`qd`) | `745` | **`0`** | **ZERO drops** |
+| Server `err` / `TXD` | `0` / `0` | **`0` / `0`** | **Clean** |
+| Burst `avg_us` (per pkt) | `1,484–1,669 µs` | **`578–1,201 µs`** | **~1.4–2.6× faster** |
+| `min` RTT (all 8 workers) | `0.68 ms` | **`0.48–0.54 ms`** | **~25% faster** |
+
 ## Key Tail-Latency Findings
 1. **UEFI GOP framebuffer scrolling** caused a `919 ms` p50 stall on 1-core; switching to fixed `FB_Console.Draw_HUD_Line` dropped p50 **198×** (`919.79 ms → 4.65 ms`).
 2. **TLS 1.3 handshake bursts (`X25519` + `Ed25519` + `HKDF`)** spike per-packet handling from **`~118 µs` (steady 1-RTT)** to **`~1,484–1,669 µs` (~14× higher!)**, stalling queued 1-RTT heartbeats behind handshakes on the same core.

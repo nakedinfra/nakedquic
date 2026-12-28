@@ -1095,7 +1095,9 @@ package body NakedQUIC_E1000 is
                      Out_Len   => TX_Len,
                      Status    => Status);
                   if Status = NakedCore.Status_OK and then TX_Len > 0 then
+                     NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
                      E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
+                     NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
                   end if;
                end;
             end if;

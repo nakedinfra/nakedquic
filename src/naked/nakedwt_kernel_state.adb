@@ -182,7 +182,11 @@ package body NakedWT_Kernel_State is
       end if;
 
       if not Did_Work then
-         NakedCore.CPU.Pause;
+         --  Thermal & bus-contention backoff: leave Turbo headroom for busy
+         --  cores and keep idle die temp down on laptop hardware.
+         for K in 1 .. 64 loop
+            NakedCore.CPU.Pause;
+         end loop;
       end if;
    end Handle_Core_On_Stack;
 
