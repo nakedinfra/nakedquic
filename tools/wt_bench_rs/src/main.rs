@@ -141,6 +141,8 @@ async fn main() {
     let host = get_arg("--host", "192.168.50.2");
     let port: u16 = get_arg("--port", "443").parse().unwrap();
     let conns: usize = get_arg("--conns", "1000").parse().unwrap();
+    let active_conns: usize = get_arg("--active-conns", "0").parse().unwrap();
+    let active_bytes: usize = get_arg("--active-bytes", "1024").parse().unwrap();
     let ramp_rate: f64 = get_arg("--ramp-rate", "500").parse().unwrap();
     let hold_secs: u64 = get_arg("--duration", "180").parse().unwrap();
     let keepalive_secs: u64 = get_arg("--keepalive", "20").parse().unwrap();
@@ -190,21 +192,28 @@ async fn main() {
     let ok = Arc::new(AtomicU64::new(0));
     let fail = Arc::new(AtomicU64::new(0));
     let live = Arc::new(AtomicU64::new(0));
+    let msg_ok = Arc::new(AtomicU64::new(0));
+    let msg_err = Arc::new(AtomicU64::new(0));
+    let active_payload = Arc::new(vec![b'X'; active_bytes]);
 
     let start = Instant::now();
     let p_ok = ok.clone();
     let p_fail = fail.clone();
     let p_live = live.clone();
+    let p_mok = msg_ok.clone();
+    let p_merr = msg_err.clone();
     tokio::spawn(async move {
         let mut iv = tokio::time::interval(Duration::from_secs(2));
         loop {
             iv.tick().await;
             println!(
-                "[rs-bench] t={:.0}s live={} ok={} fail={}",
+                "[rs-bench] t={:.0}s live={} ok={} fail={} msg_ok={} msg_err={}",
                 start.elapsed().as_secs_f64(),
                 p_live.load(Ordering::Relaxed),
                 p_ok.load(Ordering::Relaxed),
                 p_fail.load(Ordering::Relaxed),
+                p_mok.load(Ordering::Relaxed),
+                p_merr.load(Ordering::Relaxed),
             );
         }
     });
@@ -230,6 +239,12 @@ async fn main() {
         let ok = ok.clone();
         let fail = fail.clone();
         let live = live.clone();
+        let msg_ok = msg_ok.clone();
+        let msg_err = msg_err.clone();
+        let active_payload = active_payload.clone();
+        let is_active = i < active_conns;
+        let sess_id_slot = 0u64;
+        let _ = sess_id_slot;
 
         handles.push(tokio::spawn(async move {
             let connecting = match ep.connect(server_addr, &host) {
@@ -303,7 +318,40 @@ async fn main() {
             }
             ok.fetch_add(1, Ordering::Relaxed);
             live.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(hold_secs)).await;
+            if is_active {
+                let end_at = Instant::now() + Duration::from_secs(hold_secs);
+                let mut hdr = Vec::with_capacity(8 + active_payload.len());
+                push_varint(&mut hdr, 0x41);
+                push_varint(&mut hdr, 0); // bidi session 0
+                hdr.extend_from_slice(&active_payload);
+                while Instant::now() < end_at {
+                    let t0 = Instant::now();
+                    let ok_echo = match conn.open_bi().await {
+                        Ok((mut s, mut r)) => {
+                            if s.write_all(&hdr).await.is_ok() && s.finish().is_ok() {
+                                matches!(
+                                    tokio::time::timeout(Duration::from_secs(3), r.read_to_end(active_payload.len() + 64)).await,
+                                    Ok(Ok(v)) if v.len() >= active_payload.len()
+                                )
+                            } else {
+                                false
+                            }
+                        }
+                        Err(_) => false,
+                    };
+                    if ok_echo {
+                        msg_ok.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        msg_err.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let used = t0.elapsed();
+                    if used < Duration::from_secs(1) {
+                        tokio::time::sleep(Duration::from_secs(1) - used).await;
+                    }
+                }
+            } else {
+                tokio::time::sleep(Duration::from_secs(hold_secs)).await;
+            }
             live.fetch_sub(1, Ordering::Relaxed);
             conn.close(0u32.into(), b"done");
         }));
