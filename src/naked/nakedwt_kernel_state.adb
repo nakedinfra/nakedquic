@@ -171,7 +171,7 @@ package body NakedWT_Kernel_State is
       end if;
 
       Now_Ms := U64 (Plat.Clock_Microseconds / 1_000);
-      if Now_Ms >= Mailboxes (Core_I).Last_Tick + 50 then
+      if Now_Ms >= Mailboxes (Core_I).Last_Tick + 500 then
          Mailboxes (Core_I).Last_Tick := Now_Ms;
          T0 := Plat.Clock_Ticks;
          Tick_Connections (Shards (Core_I).all, Conns (Core_I).all, Now_Ms, Cfg.App_Cfg);

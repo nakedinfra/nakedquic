@@ -308,8 +308,18 @@ begin
          Wire.Length := P_Len;
 
          if Active_SMP > 1 then
-            Target_C := SMP_Core_Idx
-              (1 + ((Natural (P_Addr (4)) * 31 + Natural (P_Port)) mod (Active_SMP - 1)));
+            declare
+               H : Unsigned_32 :=
+                 Shift_Left (Unsigned_32 (P_Addr (4)), 16)
+                 xor Unsigned_32 (P_Port);
+            begin
+               --  Avalanche mix so (Src_IP, Src_Port) spreads evenly across
+               --  all 7 worker cores without modulo hotspot skew.
+               H := (H xor Shift_Right (H, 16)) * 16#7FEB_352D#;
+               H := (H xor Shift_Right (H, 15)) * 16#846C_A68B#;
+               H := H xor Shift_Right (H, 16);
+               Target_C := SMP_Core_Idx (1 + Natural (H mod Unsigned_32 (Active_SMP - 1)));
+            end;
          else
             Target_C := 0;
          end if;
