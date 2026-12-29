@@ -54,9 +54,9 @@ for pyf in q3_root.rglob("*.py"):
 mf = q3_root / "main" / "mutation_fuzzer.py"
 if mf.exists():
     mtxt = mf.read_text(encoding="utf-8", errors="replace")
-    old = "    def check_server_liveness(self):"
+    old = "    def check_server_liveness(self) -> None:"
     new = (
-        "    def check_server_liveness(self):\n"
+        "    def check_server_liveness(self) -> None:\n"
         "        import time as _t\n"
         "        for _try in range(3):\n"
         "            try:\n"
@@ -66,10 +66,13 @@ if mf.exists():
         "                    raise\n"
         "                _t.sleep(0.25)\n"
         "\n"
-        "    def _check_server_liveness_once(self):"
+        "    def _check_server_liveness_once(self) -> None:"
     )
     if old in mtxt and "_check_server_liveness_once" not in mtxt:
         mf.write_text(mtxt.replace(old, new, 1), encoding="utf-8")
+        print("[q3fuzz-ci] Patched check_server_liveness() with 3-attempt retry")
+    else:
+        raise RuntimeError("Failed to patch check_server_liveness() in mutation_fuzzer.py")
 PY
 printf '<html><body>NakedQUIC HTTP/3 Fuzz Target</body></html>\n' > "$WORK_TMP/www/index.html"
 
