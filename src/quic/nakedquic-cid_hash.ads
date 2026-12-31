@@ -10,7 +10,11 @@ with NakedQUIC.App_Config; use NakedQUIC.App_Config;
 package NakedQUIC.CID_Hash with
   SPARK_Mode => On
 is
-   CID_Hash_Buckets : constant := 524288;
+   --  Size buckets to match deployment capacity: 512K per core for 1M bare-metal
+   --  builds (App_Max_Connections > 16_384), 64K for host builds (<= 12_288) so
+   --  worker stacks never overflow in quic_server_main.
+   CID_Hash_Buckets : constant :=
+     (if App_Max_Connections > 16_384 then 524_288 else 65_536);
    CID_Hash_Mask    : constant U32 := U32 (CID_Hash_Buckets - 1);
    subtype CID_Bucket_Index is Natural range 0 .. CID_Hash_Buckets - 1;
    subtype CID_Bucket_Pos   is Natural range 0 .. CID_Hash_Buckets;
