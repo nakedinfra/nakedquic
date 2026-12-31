@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="NakedQUIC logo" width="128" height="128" />
+</p>
+
 # NakedQUIC — SPARK-Verified IPv4/IPv6 UDP, QUIC v1/v2, TLS 1.3 & HTTP/3 Engine
 
 [![NakedQUIC Rigorous CI](https://github.com/NaughtCrash/nakedquic/actions/workflows/ci.yml/badge.svg)](https://github.com/NaughtCrash/nakedquic/actions/workflows/ci.yml)

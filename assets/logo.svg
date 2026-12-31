@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="NakedQUIC logo">
+  <defs>
+    <linearGradient id="bg_nakedquic" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0D1320"/>
+      <stop offset="100%" stop-color="#141C2E"/>
+    </linearGradient>
+    <linearGradient id="acc_nakedquic" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <radialGradient id="glow_nakedquic" cx="50%" cy="42%" r="52%">
+      <stop offset="0%" stop-color="#FB923C" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg_nakedquic)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#glow_nakedquic)"/>
+  <rect x="10" y="10" width="236" height="236" rx="50" fill="none" stroke="url(#acc_nakedquic)" stroke-opacity="0.45" stroke-width="3"/>
+  <rect x="24" y="24" width="208" height="208" rx="38" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1.5"/>
+  <!-- Parallel multiplexed QUIC lightning lanes -->
+  <path d="M56 88 L112 88 L98 118 L148 118" fill="none" stroke="url(#acc_nakedquic)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M56 136 L192 136" fill="none" stroke="#FB923C" stroke-width="10" stroke-linecap="round"/>
+  <path d="M168 112 L198 136 L168 160" fill="none" stroke="#FB923C" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M56 176 L132 176" fill="none" stroke="url(#acc_nakedquic)" stroke-opacity="0.7" stroke-width="10" stroke-linecap="round"/>
+  <polygon points="150,62 126,104 148,104 134,132 174,88 150,88" fill="#FFFFFF" fill-opacity="0.92"/>
+</svg>
