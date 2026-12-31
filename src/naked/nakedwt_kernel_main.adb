@@ -190,6 +190,7 @@ begin
    if Active_SMP > Max_SMP_Cores then
       Active_SMP := Max_SMP_Cores;
    end if;
+   Configure_Core_Roles (Active_SMP);
 
    Caps := Plat.Get_Capabilities;
    if Caps.TSC_Hz >= 1_000_000 then
@@ -226,7 +227,7 @@ begin
       --  across the (Active_SMP - 1) dedicated QUIC/TLS worker cores.
       declare
          Worker_Count : constant Unsigned_64 :=
-           Unsigned_64 (if Active_SMP > 1 then Active_SMP - 1 else 1);
+           Unsigned_64 (if Worker_Cnt > 0 then Worker_Cnt else 1);
       begin
          if Budget_B > All_Shd_B + (64 * 1024 * 1024) then
             Per_C_B := (((Budget_B - All_Shd_B) * 4) / 5) / Worker_Count;
@@ -312,13 +313,15 @@ begin
                H : Unsigned_32 :=
                  Shift_Left (Unsigned_32 (P_Addr (4)), 16)
                  xor Unsigned_32 (P_Port);
+               Is_Long : constant Boolean :=
+                 Wire.Length > 0 and then (Wire.Data (1) and 16#80#) /= 0;
             begin
                --  Avalanche mix so (Src_IP, Src_Port) spreads evenly across
-               --  all 7 worker cores without modulo hotspot skew.
+               --  configured worker cores without modulo hotspot skew.
                H := (H xor Shift_Right (H, 16)) * 16#7FEB_352D#;
                H := (H xor Shift_Right (H, 15)) * 16#846C_A68B#;
                H := H xor Shift_Right (H, 16);
-               Target_C := SMP_Core_Idx (1 + Natural (H mod Unsigned_32 (Active_SMP - 1)));
+               Target_C := Select_Target_Core (H, Is_Long);
             end;
          else
             Target_C := 0;

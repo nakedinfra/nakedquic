@@ -20,6 +20,96 @@ package body NakedWT_Kernel_State is
       end loop;
    end Zero_Region;
 
+   procedure Configure_Core_Roles
+     (Online_Count : Positive;
+      Req_RX       : Natural := Configured_RX_Cores;
+      Req_HS       : Natural := Configured_HS_Cores)
+   is
+      N      : constant Positive := (if Online_Count > Max_SMP_Cores then Max_SMP_Cores else Online_Count);
+      RX_N   : Natural := 0;
+      HS_N   : Natural := 0;
+      Rem_N  : Natural := 0;
+      Cursor : Natural := 0;
+   begin
+      Core_Roles    := (others => Role_Mixed);
+      RX_Core_Cnt   := 0;
+      Fast_Core_Cnt := 0;
+      HS_Core_Cnt   := 0;
+      Worker_Cnt    := 0;
+
+      if N = 1 then
+         Core_Roles (0)   := Role_Mixed;
+         Worker_Cores (0) := 0;
+         Worker_Cnt       := 1;
+         return;
+      end if;
+
+      --  Clamp RX pollers (keep at least 1 worker core).
+      RX_N := (if Req_RX = 0 then 1 else Req_RX);
+      if RX_N >= N then
+         RX_N := N - 1;
+      end if;
+
+      Rem_N := N - RX_N;
+      --  Only carve dedicated handshake cores if at least 1 core remains.
+      if Req_HS > 0 and then Rem_N > 1 then
+         HS_N := (if Req_HS >= Rem_N then Rem_N - 1 else Req_HS);
+      end if;
+
+      --  Assign RX pollers first (c0 .. c_{RX_N-1}).
+      for I in 0 .. RX_N - 1 loop
+         Core_Roles (SMP_Core_Idx (Cursor)) := Role_RX_Poller;
+         RX_Cores (RX_Core_Cnt) := SMP_Core_Idx (Cursor);
+         RX_Core_Cnt := RX_Core_Cnt + 1;
+         Cursor := Cursor + 1;
+      end loop;
+
+      --  Assign workers (pure Fast_1RTT if HS cores are split, else Mixed).
+      while Cursor < N - HS_N loop
+         declare
+            C : constant SMP_Core_Idx := SMP_Core_Idx (Cursor);
+         begin
+            if HS_N > 0 then
+               Core_Roles (C) := Role_Fast_1RTT;
+               Fast_Cores (Fast_Core_Cnt) := C;
+               Fast_Core_Cnt := Fast_Core_Cnt + 1;
+            else
+               Core_Roles (C) := Role_Mixed;
+            end if;
+            Worker_Cores (Worker_Cnt) := C;
+            Worker_Cnt := Worker_Cnt + 1;
+         end;
+         Cursor := Cursor + 1;
+      end loop;
+
+      --  Assign dedicated handshake cores at the top (c_{N-HS_N} .. c_{N-1}).
+      while Cursor < N loop
+         declare
+            C : constant SMP_Core_Idx := SMP_Core_Idx (Cursor);
+         begin
+            Core_Roles (C) := Role_Handshake;
+            HS_Cores (HS_Core_Cnt) := C;
+            HS_Core_Cnt := HS_Core_Cnt + 1;
+         end;
+         Cursor := Cursor + 1;
+      end loop;
+   end Configure_Core_Roles;
+
+   function Select_Target_Core
+     (Hash_Val : Unsigned_32;
+      Is_Long  : Boolean) return SMP_Core_Idx
+   is
+   begin
+      if Is_Long and then HS_Core_Cnt > 0 then
+         return HS_Cores (Natural (Hash_Val mod Unsigned_32 (HS_Core_Cnt)));
+      elsif Fast_Core_Cnt > 0 then
+         return Fast_Cores (Natural (Hash_Val mod Unsigned_32 (Fast_Core_Cnt)));
+      elsif Worker_Cnt > 0 then
+         return Worker_Cores (Natural (Hash_Val mod Unsigned_32 (Worker_Cnt)));
+      end if;
+      return 0;
+   end Select_Target_Core;
+
    procedure Attach_Core_Memory
      (Core_I     : SMP_Core_Idx;
       Shard_Phys : Unsigned_64;
@@ -141,33 +231,52 @@ package body NakedWT_Kernel_State is
       Drained          : Natural := 0;
    begin
       --  1. Priority lane: drain up to 16 short-header 1-RTT packets first
-      Head := Mailboxes (Core_I).Head;
-      Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).Tail'Address);
-      NakedCore.CPU.Full_Memory_Barrier;
+      --     (Role_RX_Poller and Role_Handshake skip this lane).
+      if Core_Roles (Core_I) = Role_RX_Poller then
+         for K in 1 .. 64 loop
+            NakedCore.CPU.Pause;
+         end loop;
+         return;
+      end if;
 
-      while Head /= Tail and then Drained < 16 loop
-         Did_Work := True;
-         Slot := RX_Ring_Idx (Head mod NakedCore.Word_64 (RX_Ring_Cap));
-         Cur_Core_Pkt (Core_I) := Mailboxes (Core_I).Ring (Slot);
-         Head := Head + 1;
-         Mailboxes (Core_I).Head := Head;
-         Drained := Drained + 1;
-         Handle_One_Pkt (Core_I);
-      end loop;
+      if Core_Roles (Core_I) /= Role_Handshake then
+         Head := Mailboxes (Core_I).Head;
+         Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).Tail'Address);
+         NakedCore.CPU.Full_Memory_Barrier;
 
-      --  2. Handshake lane: process at most 1 long-header packet per step so
-      --     expensive TLS 1.3 bursts cannot stall queued 1-RTT echoes.
-      HS_Head := Mailboxes (Core_I).HS_Head;
-      HS_Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).HS_Tail'Address);
-      NakedCore.CPU.Full_Memory_Barrier;
+         while Head /= Tail and then Drained < 16 loop
+            Did_Work := True;
+            Slot := RX_Ring_Idx (Head mod NakedCore.Word_64 (RX_Ring_Cap));
+            Cur_Core_Pkt (Core_I) := Mailboxes (Core_I).Ring (Slot);
+            Head := Head + 1;
+            Mailboxes (Core_I).Head := Head;
+            Drained := Drained + 1;
+            Handle_One_Pkt (Core_I);
+         end loop;
+      end if;
 
-      if HS_Head /= HS_Tail then
-         Did_Work := True;
-         HS_Slot := HS_Ring_Idx (HS_Head mod NakedCore.Word_64 (HS_Ring_Cap));
-         Cur_Core_Pkt (Core_I) := Mailboxes (Core_I).HS_Ring (HS_Slot);
-         HS_Head := HS_Head + 1;
-         Mailboxes (Core_I).HS_Head := HS_Head;
-         Handle_One_Pkt (Core_I);
+      --  2. Handshake lane: Role_Fast_1RTT never runs long-header TLS 1.3;
+      --     Role_Mixed processes at most 1 per step; Role_Handshake drains up to 4.
+      if Core_Roles (Core_I) /= Role_Fast_1RTT then
+         declare
+            HS_Limit : constant Natural :=
+              (if Core_Roles (Core_I) = Role_Handshake then 4 else 1);
+            HS_Done  : Natural := 0;
+         begin
+            HS_Head := Mailboxes (Core_I).HS_Head;
+            HS_Tail := NakedCore.CPU.Atomic_Load_64 (Mailboxes (Core_I).HS_Tail'Address);
+            NakedCore.CPU.Full_Memory_Barrier;
+
+            while HS_Head /= HS_Tail and then HS_Done < HS_Limit loop
+               Did_Work := True;
+               HS_Slot := HS_Ring_Idx (HS_Head mod NakedCore.Word_64 (HS_Ring_Cap));
+               Cur_Core_Pkt (Core_I) := Mailboxes (Core_I).HS_Ring (HS_Slot);
+               HS_Head := HS_Head + 1;
+               Mailboxes (Core_I).HS_Head := HS_Head;
+               HS_Done := HS_Done + 1;
+               Handle_One_Pkt (Core_I);
+            end loop;
+         end;
       end if;
 
       Now_Ms := U64 (Plat.Clock_Microseconds / 1_000);

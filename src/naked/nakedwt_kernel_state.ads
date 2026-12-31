@@ -12,6 +12,36 @@ package NakedWT_Kernel_State is
    Max_SMP_Cores : constant := 8;
    subtype SMP_Core_Idx is Natural range 0 .. Max_SMP_Cores - 1;
 
+   --  Configurable per-core role assignment (auto-sized at boot).
+   --  Note: keep Configured_HS_Cores = 0 until the Session_Handoff ring
+   --  migrates derived 1-RTT keys from Role_Handshake to Role_Fast_1RTT
+   --  shards; otherwise Initial/HS and 1-RTT would land on different shards.
+   type Core_Role is (Role_RX_Poller, Role_Fast_1RTT, Role_Handshake, Role_Mixed);
+   type Core_Role_Array is array (SMP_Core_Idx) of Core_Role;
+   type Core_Idx_List   is array (SMP_Core_Idx) of SMP_Core_Idx;
+
+   Configured_RX_Cores : constant Natural := 1;
+   Configured_HS_Cores : constant Natural := 0;
+
+   Core_Roles   : Core_Role_Array := (others => Role_Mixed);
+   RX_Cores     : Core_Idx_List   := (others => 0);
+   RX_Core_Cnt  : Natural         := 0;
+   Fast_Cores   : Core_Idx_List   := (others => 0);
+   Fast_Core_Cnt : Natural        := 0;
+   HS_Cores     : Core_Idx_List   := (others => 0);
+   HS_Core_Cnt  : Natural         := 0;
+   Worker_Cores : Core_Idx_List   := (others => 0);
+   Worker_Cnt   : Natural         := 1;
+
+   procedure Configure_Core_Roles
+     (Online_Count : Positive;
+      Req_RX       : Natural := Configured_RX_Cores;
+      Req_HS       : Natural := Configured_HS_Cores);
+
+   function Select_Target_Core
+     (Hash_Val : Unsigned_32;
+      Is_Long  : Boolean) return SMP_Core_Idx;
+
    --  Lock-free dual SPSC RX rings per core:
    --    * Fast_Ring (short-header 1-RTT): 1,024 packets x 8 cores = 8,192
    --    * HS_Ring   (long-header Initial/HS/0-RTT): 256 x 8 cores = 2,048
