@@ -20,7 +20,9 @@ package NakedWT_Kernel_State is
    type Core_Role_Array is array (SMP_Core_Idx) of Core_Role;
    type Core_Idx_List   is array (SMP_Core_Idx) of SMP_Core_Idx;
 
-   Configured_RX_Cores : constant Natural := 1;
+   --  Default: 0 => auto-assign 1 RX poller core per NIC hardware RX queue.
+   --  Remaining cores default to Role_Mixed unless Configured_HS_Cores > 0.
+   Configured_RX_Cores : constant Natural := 0;
    Configured_HS_Cores : constant Natural := 0;
 
    Core_Roles   : Core_Role_Array := (others => Role_Mixed);

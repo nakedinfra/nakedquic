@@ -190,7 +190,39 @@ begin
    if Active_SMP > Max_SMP_Cores then
       Active_SMP := Max_SMP_Cores;
    end if;
-   Configure_Core_Roles (Active_SMP);
+   declare
+      HW_RX_Q : constant Positive := NakedQUIC_E1000.Get_HW_RX_Queue_Count;
+      Req_RX  : constant Natural  :=
+        (if Configured_RX_Cores = 0 then HW_RX_Q else Configured_RX_Cores);
+   begin
+      Configure_Core_Roles (Active_SMP, Req_RX => Req_RX, Req_HS => Configured_HS_Cores);
+      declare
+         RL  : String (1 .. 96) := (others => ' ');
+         RLn : Natural := 0;
+         procedure Put_S (S : String) is
+         begin
+            for Ch of S loop
+               exit when RLn >= RL'Last;
+               RLn := RLn + 1;
+               RL (RLn) := Ch;
+            end loop;
+         end Put_S;
+         procedure Put_N (V : Natural) is
+         begin
+            if RLn < RL'Last then
+               RLn := RLn + 1;
+               RL (RLn) := Character'Val (Character'Pos ('0') + (V mod 10));
+            end if;
+         end Put_N;
+      begin
+         Put_S ("[NakedQUIC] Core roles: hw_rx_q="); Put_N (HW_RX_Q);
+         Put_S (" rx="); Put_N (RX_Core_Cnt);
+         Put_S (" fast="); Put_N (Fast_Core_Cnt);
+         Put_S (" hs="); Put_N (HS_Core_Cnt);
+         Put_S (" workers="); Put_N (Worker_Cnt);
+         Ser.Put_Line (RL (1 .. RLn));
+      end;
+   end;
 
    Caps := Plat.Get_Capabilities;
    if Caps.TSC_Hz >= 1_000_000 then

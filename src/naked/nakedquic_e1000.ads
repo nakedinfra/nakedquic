@@ -32,6 +32,8 @@ package NakedQUIC_E1000 is
       Frame_Len : Positive;
       Sent_OK   : out Boolean);
 
+   function Get_HW_RX_Queue_Count return Positive;
+
    procedure E1000_Dump_Status_If_Changed;
 
    procedure E1000_Print_Telemetry;

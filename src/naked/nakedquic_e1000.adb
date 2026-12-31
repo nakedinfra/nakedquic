@@ -758,6 +758,13 @@ package body NakedQUIC_E1000 is
       Submit_TX_Slot (Actual_Len, Sent_OK);
    end E1000_Transmit_Frame;
 
+   function Get_HW_RX_Queue_Count return Positive is
+   begin
+      --  Intel 8254x / I219-LM (e1000/e1000e) initializes 1 hardware RX ring.
+      --  Future multi-queue RSS drivers (ixgbe/i40e/mlx5) return actual count.
+      return 1;
+   end Get_HW_RX_Queue_Count;
+
    procedure E1000_Dump_Status_If_Changed is
       ST    : Unsigned_32;
       LU    : Unsigned_32;
