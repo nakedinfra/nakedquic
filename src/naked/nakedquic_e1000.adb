@@ -708,31 +708,13 @@ package body NakedQUIC_E1000 is
       Write_Reg (REG_RDT, Unsigned_32 (Old));
    end E1000_Poll_Receive_Frame;
 
-   procedure E1000_Transmit_Frame
-     (Frame_In  : Byte_Array;
-      Frame_Len : Positive;
-      Sent_OK   : out Boolean)
-   is
+   procedure Submit_TX_Slot (Frame_Len : Positive; Sent_OK : out Boolean) is
       Actual_Len : Natural;
       Wire_Len   : Natural;
    begin
       Sent_OK := False;
-      if not Driver_Up or else Frame_Len > Frame_In'Length then
-         return;
-      end if;
-
-      Memory_Fence;
-      if (TX_Ring (TX_Cur).Status and DESC_STAT_DD) = 0 then
-         TX_Full_Drops := TX_Full_Drops + 1;
-         return;
-      end if;
-
       Actual_Len := (if Frame_Len > Max_Eth_Frame_Size then Max_Eth_Frame_Size else Frame_Len);
       Wire_Len   := (if Actual_Len < 60 then 60 else Actual_Len);
-
-      for I in 0 .. Actual_Len - 1 loop
-         TX_Bufs (TX_Cur)(1 + I) := Frame_In (Frame_In'First + I);
-      end loop;
       if Actual_Len < Wire_Len then
          for I in Actual_Len + 1 .. Wire_Len loop
             TX_Bufs (TX_Cur)(I) := 0;
@@ -748,6 +730,32 @@ package body NakedQUIC_E1000 is
       Write_Reg (REG_TDT, Unsigned_32 (TX_Cur));
       TX_Count := TX_Count + 1;
       Sent_OK  := True;
+   end Submit_TX_Slot;
+
+   procedure E1000_Transmit_Frame
+     (Frame_In  : Byte_Array;
+      Frame_Len : Positive;
+      Sent_OK   : out Boolean)
+   is
+      Actual_Len : Natural;
+   begin
+      Sent_OK := False;
+      if not Driver_Up or else Frame_Len > Frame_In'Length then
+         return;
+      end if;
+
+      Memory_Fence;
+      if (TX_Ring (TX_Cur).Status and DESC_STAT_DD) = 0 then
+         TX_Full_Drops := TX_Full_Drops + 1;
+         return;
+      end if;
+
+      Actual_Len := (if Frame_Len > Max_Eth_Frame_Size then Max_Eth_Frame_Size else Frame_Len);
+      for I in 0 .. Actual_Len - 1 loop
+         TX_Bufs (TX_Cur)(1 + I) := Frame_In (Frame_In'First + I);
+      end loop;
+
+      Submit_TX_Slot (Actual_Len, Sent_OK);
    end E1000_Transmit_Frame;
 
    procedure E1000_Dump_Status_If_Changed is
@@ -1147,29 +1155,49 @@ package body NakedQUIC_E1000 is
       Payload  : NakedCore.Byte_Array;
       Status   : out NakedCore.Status_Code)
    is
-      TX_Frame : Frame_Buffer := (others => 0);
       TX_Len   : Frame_Length := 0;
       Sent_OK  : Boolean := False;
    begin
-      NakedQUIC_NIC_Adapter.Build_QUIC_TX_Frame
-        (St        => St,
-         Dst_MAC   => Dst_MAC,
-         Dst_IP    => Dst_IP,
-         Src_Port  => Src_Port,
-         Dst_Port  => Dst_Port,
-         Payload   => Payload,
-         Out_Frame => TX_Frame,
-         Out_Len   => TX_Len,
-         Status    => Status);
-
-      if Status = NakedCore.Status_OK and then TX_Len > 0 then
-         NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
-         E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
-         NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
-         if not Sent_OK then
-            Status := NakedCore.Status_Would_Block;
-         end if;
+      if not Driver_Up then
+         Status := NakedCore.Status_Not_Initialized;
+         return;
       end if;
+
+      NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
+      Memory_Fence;
+      if (TX_Ring (TX_Cur).Status and DESC_STAT_DD) = 0 then
+         TX_Full_Drops := TX_Full_Drops + 1;
+         NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
+         Status := NakedCore.Status_Would_Block;
+         return;
+      end if;
+
+      declare
+         --  Zero-copy TX: build directly into the active DMA ring slot.
+         pragma Compile_Time_Error
+           (Max_Frame_Bytes > 2048, "DMA Packet_Buf smaller than Max_Frame_Bytes");
+         Slot_View : Frame_Buffer
+           with Import, Address => TX_Bufs (TX_Cur)(1)'Address;
+      begin
+         NakedQUIC_NIC_Adapter.Build_QUIC_TX_Frame
+           (St        => St,
+            Dst_MAC   => Dst_MAC,
+            Dst_IP    => Dst_IP,
+            Src_Port  => Src_Port,
+            Dst_Port  => Dst_Port,
+            Payload   => Payload,
+            Out_Frame => Slot_View,
+            Out_Len   => TX_Len,
+            Status    => Status);
+
+         if Status = NakedCore.Status_OK and then TX_Len > 0 then
+            Submit_TX_Slot (TX_Len, Sent_OK);
+            if not Sent_OK then
+               Status := NakedCore.Status_Would_Block;
+            end if;
+         end if;
+      end;
+      NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
    end Send_QUIC;
 
    procedure Send_QUIC_SMP
@@ -1179,18 +1207,25 @@ package body NakedQUIC_E1000 is
       Payload  : NakedCore.Byte_Array;
       Status   : out NakedCore.Status_Code)
    is
-      TX_Frame : Frame_Buffer := (others => 0);
       TX_Len   : Frame_Length := 0;
       Sent_OK  : Boolean := False;
       Dst_MAC  : MAC_Address := Broadcast_MAC;
       Slot     : constant Natural := Natural (Dst_IP (4)) mod 16;
    begin
-      if not Cached_Ready then
+      if not Cached_Ready or else not Driver_Up then
          Status := NakedCore.Status_Not_Initialized;
          return;
       end if;
 
       NakedCore.CPU.Spin_Lock (TX_Lock_Byte'Address);
+      Memory_Fence;
+      if (TX_Ring (TX_Cur).Status and DESC_STAT_DD) = 0 then
+         TX_Full_Drops := TX_Full_Drops + 1;
+         NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
+         Status := NakedCore.Status_Would_Block;
+         return;
+      end if;
+
       if MAC_Cache (Slot).Valid and then MAC_Cache (Slot).IP = Dst_IP then
          Dst_MAC := MAC_Cache (Slot).MAC;
       else
@@ -1202,24 +1237,32 @@ package body NakedQUIC_E1000 is
          end loop;
       end if;
 
-      Build_Datagram_Frame
-        (Tbl       => Cached_UDP,
-         Cfg       => Cached_Cfg,
-         Dst_MAC   => Dst_MAC,
-         Dst_IP    => Dst_IP,
-         Src_Port  => Src_Port,
-         Dst_Port  => Dst_Port,
-         Payload   => Payload,
-         Out_Frame => TX_Frame,
-         Out_Len   => TX_Len,
-         Status    => Status);
+      declare
+         --  Zero-copy TX: build directly into the active DMA ring slot.
+         pragma Compile_Time_Error
+           (Max_Frame_Bytes > 2048, "DMA Packet_Buf smaller than Max_Frame_Bytes");
+         Slot_View : Frame_Buffer
+           with Import, Address => TX_Bufs (TX_Cur)(1)'Address;
+      begin
+         Build_Datagram_Frame
+           (Tbl       => Cached_UDP,
+            Cfg       => Cached_Cfg,
+            Dst_MAC   => Dst_MAC,
+            Dst_IP    => Dst_IP,
+            Src_Port  => Src_Port,
+            Dst_Port  => Dst_Port,
+            Payload   => Payload,
+            Out_Frame => Slot_View,
+            Out_Len   => TX_Len,
+            Status    => Status);
 
-      if Status = NakedCore.Status_OK and then TX_Len > 0 then
-         E1000_Transmit_Frame (TX_Frame, TX_Len, Sent_OK);
-         if not Sent_OK then
-            Status := NakedCore.Status_Would_Block;
+         if Status = NakedCore.Status_OK and then TX_Len > 0 then
+            Submit_TX_Slot (TX_Len, Sent_OK);
+            if not Sent_OK then
+               Status := NakedCore.Status_Would_Block;
+            end if;
          end if;
-      end if;
+      end;
       NakedCore.CPU.Spin_Unlock (TX_Lock_Byte'Address);
    end Send_QUIC_SMP;
 
